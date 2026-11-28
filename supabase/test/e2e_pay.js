@@ -24,6 +24,11 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   fs.writeFileSync(lot, 'Supplier,Invoice #,Date,Brand,Model #,Color Code,Lens Size,UPC,Product Name,Color Name,Invoiced Qty,Received Qty,Unit Cost,Retail Price,Weight (oz),Category,Subcategory,Specs,Image URL,Bin\r\n' +
     'Designer Eyes,INV-1,2026-11-10,Ray-Ban,RB3025,001,58,8053672000001,Aviator Classic Gold,Gold/Green,6,6,50.00,163.00,1.5,Bags & Accessories,Sunglasses,,,Q-01');
   await page.goto(BASE + '/#inventory/lots'); await page.waitForSelector('#newr'); await page.click('#newr'); await page.setInputFiles('#rf', lot); await page.click('#rgo');
+  // template order and mass edit on the draft
+  await page.waitForSelector('#lgrid th:nth-child(3)'); ok((await page.locator('#lgrid th').allTextContents()).slice(2, 7).map(t => t.replace(/\s*\*$/, '').trim()).join('|') === 'Brand|UPC|Model #|Received|Bin', 'grid starts Brand, UPC, Model #, Received, Bin');
+  await page.click('#coled'); await page.selectOption('#cf', 'weight_oz'); await page.fill('#cv', '16'); await page.click('.modal #cy'); await page.waitForSelector('#cf', { state: 'detached' });
+  await page.waitForSelector('#lgrid [data-f="weight_oz"]'); await page.waitForTimeout(500);
+  ok((await page.inputValue('#lgrid [data-f="weight_oz"]')) === '16', 'Edit a column: weight set to 16 on every row');
   await page.waitForSelector('#confirm:not([disabled])'); await page.click('#confirm'); await page.click('#cy'); await page.waitForSelector('text=Confirmed');
   // lot report: new-arrivals presentation (floor + MSRP, no cost)
   await page.waitForSelector('#lrep');

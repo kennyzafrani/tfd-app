@@ -119,8 +119,9 @@ async function fillPhotoCells(root, r, reload) {
 }
 
 // ================================================================ Lots
-const TEMPLATE_COLS = ['Supplier', 'Invoice #', 'Date', 'Brand', 'Model #', 'Color Code', 'Lens Size', 'UPC', 'Product Name', 'Color Name',
-  'Invoiced Qty', 'Received Qty', 'Unit Cost', 'Retail Price', 'Weight (oz)', 'Category', 'Subcategory', 'Specs', 'Image URL', 'Bin'];
+// receiver fills the first 4, then Bin; the rest is filled from the invoice. Supplier, Invoice # and Date are entered once on the lot, not per row.
+const TEMPLATE_COLS = ['Brand', 'UPC', 'Model #', 'Received Qty', 'Bin', 'Unit Cost', 'Color Code', 'Color Name', 'Lens Size', 'Invoiced Qty',
+  'Retail Price', 'Weight (oz)', 'Category', 'Subcategory', 'Specs', 'Image URL', 'Product Name'];
 const COL_KEYS = { 'supplier': 'supplier', 'invoice #': 'invoice_no', 'invoice': 'invoice_no', 'date': 'date', 'brand': 'brand', 'model #': 'model', 'model': 'model',
   'color code': 'color_code', 'lens size': 'lens_size', 'upc': 'upc', 'product name': 'name', 'color name': 'color_name', 'invoiced qty': 'invoiced_qty', 'quantity': 'invoiced_qty',
   'received qty': 'received_qty', 'unit cost': 'unit_cost', 'retail price': 'retail', 'weight (oz)': 'weight_oz', 'weight': 'weight_oz', 'category': 'category',
@@ -211,12 +212,12 @@ async function invLots(el) {
 
 // [key, header, type, required-key, width]
 const LOT_COLS = [
-  ['brand', 'Brand', 'combo', 'brand', 130], ['model', 'Model #', 'combo', 'model', 120], ['color_code', 'Color code', 'combo', 'color_code', 100], ['lens_size', 'Lens size', 'combo', 'lens_size', 80],
-  ['upc', 'UPC', 'text', 'upc', 140], ['name', 'Product name', 'combo', 'name', 210], ['color_name', 'Color name', 'combo', 'color_name', 130],
-  ['invoiced_qty', 'Invoiced', 'int', 'invoiced_qty', 80], ['received_qty', 'Received', 'int', 'received_qty', 80], ['unit_cost_cents', 'Unit cost $', 'money', 'cost', 95],
+  ['brand', 'Brand', 'combo', 'brand', 130], ['upc', 'UPC', 'text', 'upc', 140], ['model', 'Model #', 'combo', 'model', 120], ['received_qty', 'Received', 'int', 'received_qty', 80],
+  ['bin_code', 'Bin', 'combo', 'bin', 120], ['unit_cost_cents', 'Unit cost $', 'money', 'cost', 95], ['color_code', 'Color code', 'combo', 'color_code', 100],
+  ['color_name', 'Color name', 'combo', 'color_name', 130], ['lens_size', 'Lens size', 'combo', 'lens_size', 80], ['invoiced_qty', 'Invoiced', 'int', 'invoiced_qty', 80],
   ['retail_cents', 'Retail $', 'money', 'retail', 95], ['weight_oz', 'Weight oz', 'num', 'weight', 85], ['category', 'Category', 'combo', 'category', 160],
   ['subcategory', 'Subcategory', 'combo', 'subcategory', 130], ['specs', 'Specs', 'combo', 'specs', 150], ['image_url', 'Listing image URL', 'text', 'image_url', 190],
-  ['bin_code', 'Bin', 'combo', 'bin', 120]];
+  ['name', 'Product name', 'combo', 'name', 210]];
 const comboKey = k => k === 'bin_code' ? 'bin' : k;
 const cellShow = (c, v) => c[2] === 'money' ? dl(v) : (v ?? '');
 function cellRead(c, raw) {
@@ -257,7 +258,7 @@ async function lotView(el, id) {
     <p class="muted small">${r.source_file ? `Imported from ${esc(r.source_file)} · ` : ''}Started by ${esc(r.created_by)}${r.confirmed_at ? ` · confirmed by ${esc(r.confirmed_by)} ${when(r.confirmed_at)}` : ''}</p></div>
     <div class="panel"><div class="head"><div><h2 style="margin:0">SKUs <span class="muted small">(${r.lines.length} row${r.lines.length === 1 ? '' : 's'})</span></h2>
         <div class="muted small">${draft ? 'Type straight into the grid. Scroll right for every field. <span class="req">*</span> = required. Red = needs fixing.' : 'Everything entered for this lot, as confirmed.'}</div></div>
-      ${draft ? '<div class="row"><button class="btn hidden" id="matchall"></button><button class="btn" id="addl">Add row</button></div>' : ''}</div>
+      ${draft ? '<div class="row"><button class="btn hidden" id="matchall"></button><button class="btn" id="coled">Edit a column</button><button class="btn" id="addl">Add row</button></div>' : ''}</div>
       <div class="lotwrap"><table class="lot" id="lgrid"></table></div>
       ${draft ? '<div id="issues"></div>' : ''}</div>`;
   const reload = () => lotView(el, id);
@@ -373,6 +374,25 @@ async function lotView(el, id) {
       unmatch: () => save(l, { map_sku: null }), unnew: () => save(l, { confirmed_new: false }), updcat: () => save(l, { update_catalog: a.checked }) })[a.dataset.act]();
   });
   $('#addl').onclick = () => { chain = chain.then(() => rpc('tfd_receipt_line_save', { p_receipt_id: id, p_line_id: null, p_fields: {} })).then(reload).catch(err => toast(err.message, true)); };
+  $('#coled').onclick = () => {
+    const m = modal(`<h2>Edit a whole column</h2><p class="muted small">Sets the same value on every row of this lot. Leave the value empty to clear the column.</p>
+      <div class="grid"><label class="f">Column<select id="cf" class="inp">${LOT_COLS.map(c => `<option value="${c[0]}">${esc(c[1])}</option>`).join('')}</select></label>
+        <label class="f">New value<input id="cv" class="inp"></label></div>
+      <label class="row" style="gap:8px;margin-top:10px"><input type="checkbox" id="ce"> Only fill rows where this column is empty</label>
+      <div class="err" id="cerr"></div><div class="actions"><button class="btn primary" id="cy">Apply to all rows</button></div>`);
+    const upd = () => { const c = LOT_COLS.find(x => x[0] === m.querySelector('#cf').value); m.querySelector('#cv').placeholder = c[2] === 'money' ? 'e.g. 62.50' : c[0] === 'weight_oz' ? 'e.g. 16' : '';
+      m.querySelector('#cy').textContent = m.querySelector('#ce').checked ? 'Fill empty rows' : `Apply to all ${lines.length} rows`; };
+    m.querySelector('#cf').onchange = upd; m.querySelector('#ce').onchange = upd; upd();
+    m.querySelector('#cy').onclick = async () => {
+      try {
+        const c = LOT_COLS.find(x => x[0] === m.querySelector('#cf').value); let v = m.querySelector('#cv').value.trim();
+        if (c[2] === 'money' && v !== '') { const d = dollarsIn(v); if (d == null) throw new Error('Enter a dollar amount'); v = String(d); }
+        await chain;
+        const x = await rpc('tfd_receipt_column_set', { p_id: id, p_field: c[0], p_value: v, p_only_empty: m.querySelector('#ce').checked });
+        m.remove(); toast(`${c[1]} set on ${x.rows} row(s)`); reload();
+      } catch (e) { m.querySelector('#cerr').textContent = e.message; }
+    };
+  };
   $('#matchall').onclick = () => { chain = chain.then(() => rpc('tfd_lot_match_all', { p_id: id })).then(x => { toast(`Matched ${x.matched} row(s)`); return reload(); }).catch(err => toast(err.message, true)); };
   $('#discard').onclick = () => lotDeleteModal([{ ...r, units: lines.length }], () => { location.hash = '#inventory/lots'; });
   const confirmLot = async () => {
