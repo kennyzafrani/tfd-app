@@ -29,6 +29,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   await page.click('#coled'); await page.selectOption('#cf', 'weight_oz'); await page.fill('#cv', '16'); await page.click('.modal #cy'); await page.waitForSelector('#cf', { state: 'detached' });
   await page.waitForSelector('#lgrid [data-f="weight_oz"]'); await page.waitForTimeout(500);
   ok((await page.inputValue('#lgrid [data-f="weight_oz"]')) === '16', 'Edit a column: weight set to 16 on every row');
+  ok((await page.inputValue('#lgrid [data-f="name"]')) === 'Ray-Ban - RB3025 (Gold/Green, 58mm)' && await page.getAttribute('#lgrid [data-f="name"]', 'readonly') !== null, 'name made from brand, model, color, size; not typeable');
   await page.waitForSelector('#confirm:not([disabled])'); await page.click('#confirm'); await page.click('#cy'); await page.waitForSelector('text=Confirmed');
   // lot report: new-arrivals presentation (floor + MSRP, no cost)
   await page.waitForSelector('#lrep');

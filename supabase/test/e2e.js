@@ -49,7 +49,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   const row = n => page.locator('tr[data-lid]').nth(n - 1);
   const setCell = async (n, f, v) => { const c = row(n).locator(`[data-f="${f}"]`); await c.click(); await c.fill(v); await c.press('Tab'); await page.waitForTimeout(350); };
   await setCell(2, 'upc', '8056597000002');
-  await setCell(3, 'color_code', '920801'); await setCell(3, 'lens_size', '60'); await setCell(3, 'name', 'Oakley Flak'); await setCell(3, 'upc', '888392000003'); await setCell(3, 'retail_cents', '180'); await setCell(3, 'received_qty', '2');
+  await setCell(3, 'color_code', '920801'); await setCell(3, 'lens_size', '60'); await setCell(3, 'upc', '888392000003'); await setCell(3, 'retail_cents', '180'); await setCell(3, 'received_qty', '2');
   // combobox: category from past values
   await page.waitForTimeout(600); const cat = row(3).locator('[data-f="category"]'); await cat.click(); await cat.fill(''); await cat.type('bags', { delay: 30 });
   await page.waitForSelector('#combo:not(.hidden) div'); await shot(page, '2-combo');

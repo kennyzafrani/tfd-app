@@ -121,7 +121,7 @@ async function fillPhotoCells(root, r, reload) {
 // ================================================================ Lots
 // receiver fills the first 4, then Bin; the rest is filled from the invoice. Supplier, Invoice # and Date are entered once on the lot, not per row.
 const TEMPLATE_COLS = ['Brand', 'UPC', 'Model #', 'Received Qty', 'Bin', 'Unit Cost', 'Color Code', 'Color Name', 'Lens Size', 'Invoiced Qty',
-  'Retail Price', 'Weight (oz)', 'Category', 'Subcategory', 'Specs', 'Image URL', 'Product Name'];
+  'Retail Price', 'Weight (oz)', 'Category', 'Subcategory', 'Specs', 'Image URL'];   // the product name is made from brand, model, color and size
 const COL_KEYS = { 'supplier': 'supplier', 'invoice #': 'invoice_no', 'invoice': 'invoice_no', 'date': 'date', 'brand': 'brand', 'model #': 'model', 'model': 'model',
   'color code': 'color_code', 'lens size': 'lens_size', 'upc': 'upc', 'product name': 'name', 'color name': 'color_name', 'invoiced qty': 'invoiced_qty', 'quantity': 'invoiced_qty',
   'received qty': 'received_qty', 'unit cost': 'unit_cost', 'retail price': 'retail', 'weight (oz)': 'weight_oz', 'weight': 'weight_oz', 'category': 'category',
@@ -217,7 +217,7 @@ const LOT_COLS = [
   ['color_name', 'Color name', 'combo', 'color_name', 130], ['lens_size', 'Lens size', 'combo', 'lens_size', 80], ['invoiced_qty', 'Invoiced', 'int', 'invoiced_qty', 80],
   ['retail_cents', 'Retail $', 'money', 'retail', 95], ['weight_oz', 'Weight oz', 'num', 'weight', 85], ['category', 'Category', 'combo', 'category', 160],
   ['subcategory', 'Subcategory', 'combo', 'subcategory', 130], ['specs', 'Specs', 'combo', 'specs', 150], ['image_url', 'Listing image URL', 'text', 'image_url', 190],
-  ['name', 'Product name', 'combo', 'name', 210]];
+  ['name', 'Product name (auto)', 'auto', 'name', 260]];
 const comboKey = k => k === 'bin_code' ? 'bin' : k;
 const cellShow = (c, v) => c[2] === 'money' ? dl(v) : (v ?? '');
 function cellRead(c, raw) {
@@ -299,7 +299,7 @@ async function lotView(el, id) {
 
   $('#lgrid').innerHTML = `<tr><th class="stk0">#</th><th class="stk1">Match</th>${LOT_COLS.map(c => `<th>${c[1]}${req.has(c[3]) ? ' <span class="req">*</span>' : ''}</th>`).join('')}<th>Lot image${req.has('lot_photo') ? ' <span class="req">*</span>' : ''}</th><th></th></tr>
     ${lines.map(l => `<tr data-lid="${l.id}"><td class="stk0">${l.line_no}</td><td class="stk1 mcell"></td>
-      ${LOT_COLS.map(c => `<td><input class="cell" style="width:${c[4]}px" data-f="${c[0]}" ${c[2] === 'combo' ? `data-combo="${comboKey(c[0])}" autocomplete="off"` : ''}
+      ${LOT_COLS.map(c => `<td><input class="cell" style="width:${c[4]}px" data-f="${c[0]}" ${c[2] === 'auto' ? 'readonly tabindex="-1" title="Made from brand, model, color and size. Change those to change the name."' : ''} ${c[2] === 'combo' ? `data-combo="${comboKey(c[0])}" autocomplete="off"` : ''}
         ${['int', 'num', 'money'].includes(c[2]) ? 'inputmode="decimal"' : ''} value="${esc(cellShow(c, l[c[0]]))}"></td>`).join('')}
       <td data-phl="${l.id}"></td><td><button class="btn sm danger" data-delrow="${l.id}" title="Delete row">×</button></td></tr>`).join('')}`;
   fillPhotoCells($('#lgrid'), r, reload);
@@ -324,6 +324,7 @@ async function lotView(el, id) {
       const conf = Object.fromEntries((c.conflicts || []).map(x => [x.field, x]));
       tr.querySelectorAll('.cell').forEach(inp => {
         const f = inp.dataset.f, col = LOT_COLS.find(x => x[0] === f);
+        if (col[2] === 'auto') { inp.value = l.name || ''; inp.placeholder = p && p.name ? p.name : 'fills in from brand, model, color, size'; return; }
         inp.classList.toggle('bad', !!bad[f]); inp.classList.toggle('warn', !bad[f] && !!conf[f]);
         inp.title = bad[f] ? bad[f].join('\n') : conf[f] ? `Catalog has: ${conf[f].catalog}` : '';
         const catVal = p && f !== 'bin_code' ? cellShow(col, p[f]) : '';
@@ -376,7 +377,7 @@ async function lotView(el, id) {
   $('#addl').onclick = () => { chain = chain.then(() => rpc('tfd_receipt_line_save', { p_receipt_id: id, p_line_id: null, p_fields: {} })).then(reload).catch(err => toast(err.message, true)); };
   $('#coled').onclick = () => {
     const m = modal(`<h2>Edit a whole column</h2><p class="muted small">Sets the same value on every row of this lot. Leave the value empty to clear the column.</p>
-      <div class="grid"><label class="f">Column<select id="cf" class="inp">${LOT_COLS.map(c => `<option value="${c[0]}">${esc(c[1])}</option>`).join('')}</select></label>
+      <div class="grid"><label class="f">Column<select id="cf" class="inp">${LOT_COLS.filter(c => c[2] !== 'auto').map(c => `<option value="${c[0]}">${esc(c[1])}</option>`).join('')}</select></label>
         <label class="f">New value<input id="cv" class="inp"></label></div>
       <label class="row" style="gap:8px;margin-top:10px"><input type="checkbox" id="ce"> Only fill rows where this column is empty</label>
       <div class="err" id="cerr"></div><div class="actions"><button class="btn primary" id="cy">Apply to all rows</button></div>`);
@@ -525,7 +526,7 @@ async function skuDrawer(sku, done) {
   const m = modal(`<h2>SKU ${p.sku}</h2><p class="muted">${esc(prodSub(p))} · <b>${p.on_hand}</b> on hand</p>
     ${p.image_url ? `<img src="${esc(p.image_url)}" alt="" style="max-width:160px;border-radius:8px">` : ''}
     <h3>Product</h3><div class="grid">${cmb('pb', 'Brand', 'brand', p.brand)}${cmb('pm', 'Model #', 'model', p.model)}${cmb('pcc', 'Color code', 'color_code', p.color_code)}${cmb('pls', 'Lens size', 'lens_size', p.lens_size)}
-      ${txt('pu', 'UPC', p.upc)}${cmb('pn', 'Product name', 'name', p.name)}${cmb('pcn', 'Color name', 'color_name', p.color_name)}${txt('pr', 'Retail price ($)', dl(p.retail_cents), 'inputmode="decimal"')}
+      ${txt('pu', 'UPC', p.upc)}<label class="f">Product name <span class="muted small">(made from brand, model, color name, size)</span><input id="pn" class="inp" value="${esc(p.name || '')}" readonly></label>${cmb('pcn', 'Color name', 'color_name', p.color_name)}${txt('pr', 'Retail price ($)', dl(p.retail_cents), 'inputmode="decimal"')}
       ${txt('pw', 'Weight (oz)', p.weight_oz, 'inputmode="decimal"')}${cmb('pc', 'Category', 'category', p.category)}${cmb('ps', 'Subcategory', 'subcategory', p.subcategory)}${cmb('psp', 'Specs', 'specs', p.specs)}
       ${txt('pi', 'Listing image URL', p.image_url)}${txt('pl', 'Low-stock alert at (blank = default)', p.low_stock, 'type="number" min="0"')}</div>
     <p class="muted small">Brand + model + color + size can't match another SKU, and a UPC can only be on one SKU.</p>
