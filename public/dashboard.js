@@ -44,6 +44,8 @@ async function renderDashboard() {
   try { [d, iv] = await Promise.all([rpc('tfd_dashboard', { p: toQuery(DASH.f) }), rpc('tfd_inventory_value').catch(() => null)]); } catch (e) { if (stillOn('dashboard')) main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
   if (!stillOn('dashboard')) return;
   const f = DASH.f, T = d.totals, P = d.previous, C = d.choices;
+  const netRev = o => o && o.revenue_cents != null && o.fees_cents != null ? Number(o.revenue_cents) - Number(o.fees_cents) : null;   // what actually comes in: revenue − platform fee
+  T.net_revenue_cents = netRev(T); if (P) P.net_revenue_cents = netRev(P);
   const oneStreamer = f.people.length === 1;
   const sv = oneStreamer && DASH.streamerView;
   const who = oneStreamer ? (C.people.find(p => p.id === f.people[0]) || {}).name : '';
@@ -65,6 +67,7 @@ async function renderDashboard() {
       tile('Hourly pay', money(T.hourly_pay_cents), 'hourly_pay_cents'), tile('Commission', money(T.commission_cents), 'commission_cents'), tile('Total pay', money(totalPay))]
     : [
       tile('Revenue', money(T.revenue_cents), 'revenue_cents', 'excl. shipping'),
+      tile('Net revenue', money(T.net_revenue_cents), 'net_revenue_cents', 'revenue − platform fees'),
       tile('Item profit', money(T.item_profit_cents), 'item_profit_cents', 'margin ' + dpct(T.item_profit_cents, T.revenue_cents)),
       tile('Net profit', prod ? '—' : money(T.net_profit_cents), 'net_profit_cents', prod ? 'not with product filters' : 'margin ' + dpct(T.net_profit_cents, T.revenue_cents)),
       tile('Hours streamed', prod ? '—' : num(T.hours, 2), 'hours'),
@@ -119,19 +122,19 @@ async function renderDashboard() {
   // ---- breakdown tables
   const bt = $('#bt');
   const showProfit = !sv;
-  if (DASH.tab === 'show') bt.innerHTML = d.by_show.length ? `<table><tr><th>Date</th><th>Show</th><th>Platform</th><th>Streamers</th><th>Hours</th><th>Orders</th><th>Revenue</th>${showProfit ? '<th>Item profit</th><th>Net profit</th>' : ''}<th>Stage</th><th></th></tr>
+  if (DASH.tab === 'show') bt.innerHTML = d.by_show.length ? `<table><tr><th>Date</th><th>Show</th><th>Platform</th><th>Streamers</th><th>Hours</th><th>Orders</th><th>Revenue</th>${showProfit ? '<th>Net revenue</th><th>Item profit</th><th>Net profit</th>' : ''}<th>Stage</th><th></th></tr>
       ${d.by_show.map(s => `<tr class="click" data-add="shows" data-v="${s.id}"><td class="small">${new Date(s.at).toLocaleDateString()}</td><td><b>${esc(s.label)}</b></td><td>${platName(s.platform)}</td><td class="small">${s.streamers.map(esc).join(', ')}</td>
-        <td>${num(s.hours, 2)}</td><td>${num(s.orders)}</td><td>${money(s.revenue_cents)}</td>${showProfit ? `<td>${money(s.item_profit_cents)}</td><td>${s.net_profit_cents === null ? '—' : money(s.net_profit_cents)}</td>` : ''}
+        <td>${num(s.hours, 2)}</td><td>${num(s.orders)}</td><td>${money(s.revenue_cents)}</td>${showProfit ? `<td>${money(netRev(s))}</td><td>${money(s.item_profit_cents)}</td><td>${s.net_profit_cents === null ? '—' : money(s.net_profit_cents)}</td>` : ''}
         <td>${stageTag(s.status)}</td><td><a href="#shows/${s.id}" class="small" data-stop>Details</a></td></tr>`).join('')}</table>` : '<p class="muted">No shows.</p>';
-  if (DASH.tab === 'streamer') bt.innerHTML = d.by_streamer.length ? `<table><tr><th>Streamer</th><th>Hours</th><th>Orders</th><th>Revenue</th><th>Revenue / hr</th>${showProfit ? '<th>Item profit</th>' : ''}</tr>
+  if (DASH.tab === 'streamer') bt.innerHTML = d.by_streamer.length ? `<table><tr><th>Streamer</th><th>Hours</th><th>Orders</th><th>Revenue</th><th>Revenue / hr</th>${showProfit ? '<th>Net revenue</th><th>Item profit</th>' : ''}</tr>
       ${d.by_streamer.map(s => `<tr class="click" data-add="people" data-v="${s.id}"><td><b>${esc(s.name)}</b></td><td>${num(s.hours, 2)}</td><td>${num(s.orders, 1)}</td><td>${money(s.revenue_cents)}</td>
-        <td>${s.hours ? money(Math.round(s.revenue_cents / s.hours)) : '—'}</td>${showProfit ? `<td>${money(s.item_profit_cents)}</td>` : ''}</tr>`).join('')}</table>` : '<p class="muted">No streamers.</p>';
-  if (DASH.tab === 'sku') bt.innerHTML = d.by_sku.length ? `<table><tr><th>SKU</th><th>Product</th><th>Brand</th><th>Orders</th><th>Revenue</th><th>Avg sale</th>${showProfit ? '<th>Item profit</th><th>Below floor</th>' : ''}</tr>
+        <td>${s.hours ? money(Math.round(s.revenue_cents / s.hours)) : '—'}</td>${showProfit ? `<td>${money(netRev(s))}</td><td>${money(s.item_profit_cents)}</td>` : ''}</tr>`).join('')}</table>` : '<p class="muted">No streamers.</p>';
+  if (DASH.tab === 'sku') bt.innerHTML = d.by_sku.length ? `<table><tr><th>SKU</th><th>Product</th><th>Brand</th><th>Orders</th><th>Revenue</th><th>Avg sale</th>${showProfit ? '<th>Net revenue</th><th>Item profit</th><th>Below floor</th>' : ''}</tr>
       ${d.by_sku.map(s => `<tr class="click" data-add="skus" data-v="${s.sku}"><td class="mono">${s.sku}</td><td>${esc(s.name || '')}</td><td>${esc(s.brand || '')}</td><td>${num(s.orders, 1)}</td><td>${money(s.revenue_cents)}</td>
-        <td>${s.orders ? money(Math.round(s.revenue_cents / s.orders)) : '—'}</td>${showProfit ? `<td>${money(s.item_profit_cents)}</td><td>${Number(s.below_floor) ? num(s.below_floor) : ''}</td>` : ''}</tr>`).join('')}</table>` : '<p class="muted">No SKUs.</p>';
-  if (DASH.tab === 'brand') bt.innerHTML = d.by_brand.length ? `<table><tr><th>Brand</th><th>Orders</th><th>Revenue</th><th>Avg sale</th>${showProfit ? '<th>Item profit</th>' : ''}</tr>
+        <td>${s.orders ? money(Math.round(s.revenue_cents / s.orders)) : '—'}</td>${showProfit ? `<td>${money(netRev(s))}</td><td>${money(s.item_profit_cents)}</td><td>${Number(s.below_floor) ? num(s.below_floor) : ''}</td>` : ''}</tr>`).join('')}</table>` : '<p class="muted">No SKUs.</p>';
+  if (DASH.tab === 'brand') bt.innerHTML = d.by_brand.length ? `<table><tr><th>Brand</th><th>Orders</th><th>Revenue</th><th>Avg sale</th>${showProfit ? '<th>Net revenue</th><th>Item profit</th>' : ''}</tr>
       ${d.by_brand.map(s => `<tr class="click" data-add="brands" data-v="${esc(s.brand)}"><td><b>${esc(s.brand)}</b></td><td>${num(s.orders, 1)}</td><td>${money(s.revenue_cents)}</td>
-        <td>${s.orders ? money(Math.round(s.revenue_cents / s.orders)) : '—'}</td>${showProfit ? `<td>${money(s.item_profit_cents)}</td>` : ''}</tr>`).join('')}</table>` : '<p class="muted">No brands.</p>';
+        <td>${s.orders ? money(Math.round(s.revenue_cents / s.orders)) : '—'}</td>${showProfit ? `<td>${money(netRev(s))}</td><td>${money(s.item_profit_cents)}</td>` : ''}</tr>`).join('')}</table>` : '<p class="muted">No brands.</p>';
   bt.querySelectorAll('[data-add]').forEach(tr => tr.onclick = e => {
     if (e.target.closest('[data-stop]')) return;
     const k = tr.dataset.add, v = ['shows', 'people'].includes(k) ? Number(tr.dataset.v) : tr.dataset.v;

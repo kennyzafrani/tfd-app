@@ -137,6 +137,7 @@ const utcWN = d => d.toISOString().replace('T', ' ').slice(0, 23);
   const dt = await page.textContent('.dash');
   ok(dt.includes('$426.00'), 'dashboard revenue = 307 (TikTok) + 119 (Whatnot) = $426.00');
   { const iv = await page.evaluate(() => rpc('tfd_inventory_value').then(v => money(v.cost_cents))); ok(dt.includes('Inventory value') && dt.includes(iv) && !dt.includes('Sold near floor'), 'Inventory value tile ' + iv + ', near-floor tile gone'); }
+  { const nr = await page.evaluate(() => rpc('tfd_dashboard', { p: toQuery(DASH.f) }).then(d => money(d.totals.revenue_cents - d.totals.fees_cents))); ok(dt.includes('Net revenue') && dt.includes(nr), 'Net revenue tile = revenue − fees: ' + nr); }
   ok(!(await page.textContent('h1 + p')).includes('estimates'), 'all finalized: no estimate label');
   await shot(page, 'd1-dashboard');
   await page.click('#btab button[data-v="streamer"]'); await page.waitForTimeout(300);
