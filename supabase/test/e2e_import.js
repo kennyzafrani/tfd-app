@@ -26,6 +26,7 @@ const utcWN = d => d.toISOString().replace('T', ' ').slice(0, 23);
   await page.evaluate(() => rpc('tfd_set_setting', { p_key: 'platform.tiktok', p_value: { label: 'TikTok', pct_sale_bp: 600, pct_ship_bp: 600, fixed_cents: 0, typical_ship_cents: 800 }, p_effective_from: null, p_reason: 'test' }));
   await page.evaluate(() => rpc('tfd_set_setting', { p_key: 'platform.whatnot', p_value: { label: 'Whatnot', pct_sale_bp: 800, pct_ship_bp: 0, fixed_cents: 30, typical_ship_cents: 800 }, p_effective_from: null, p_reason: 'test' }));
   await page.evaluate(() => rpc('tfd_set_setting', { p_key: 'inventory', p_value: { required_fields: ['received_qty'], show_suggest_max_units: 5, show_suggest_min_shows: 8, low_stock_default: 2 }, p_effective_from: null, p_reason: 'test' }));
+  await page.evaluate(() => rpc('tfd_split_update', { p_whatnot_pct: 0, p_tiktok_pct: 100, p_reason: 'test: all stock to TikTok' }));
   const lot = path.join(OUT, 'lot.csv');
   fs.writeFileSync(lot, 'Supplier,Invoice #,Date,Brand,Model #,Color Code,Lens Size,UPC,Product Name,Color Name,Invoiced Qty,Received Qty,Unit Cost,Retail Price,Weight (oz),Category,Subcategory,Specs,Image URL,Bin\r\n' + [
     'Designer Eyes,INV-1,2026-11-10,Ray-Ban,RB3025,001,58,8053672000001,Aviator Classic Gold,Gold/Green,6,6,50.00,163.00,1.5,Bags & Accessories,Sunglasses,,,Q-01',
@@ -111,7 +112,7 @@ const utcWN = d => d.toISOString().replace('T', ' ').slice(0, 23);
   await page.click('#fz'); await page.click('#fy'); await page.waitForSelector('#unf');
 
   // ---- Whatnot random pull show
-  await page.goto(BASE + '/#shows/new'); await page.waitForSelector('#ty'); await page.click('#pl button[data-v="whatnot"]'); await page.click('#addp'); await page.click('#sv'); await page.waitForSelector('#scan');
+  await page.goto(BASE + '/#shows/new'); await page.waitForSelector('#ty'); await page.click('#pl button[data-v="whatnot"]'); await page.click('#smode button[data-v="all"]'); await page.click('#addp'); await page.click('#sv'); await page.waitForSelector('#scan');
   await scan('100002'); await scan('100001');
   await page.click('#gv'); await scan('100002');
   await page.waitForFunction(() => document.querySelector('#sync').textContent === 'All saved');

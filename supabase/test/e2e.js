@@ -51,7 +51,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   await setCell(2, 'upc', '8056597000002');
   await setCell(3, 'color_code', '920801'); await setCell(3, 'lens_size', '60'); await setCell(3, 'name', 'Oakley Flak'); await setCell(3, 'upc', '888392000003'); await setCell(3, 'retail_cents', '180'); await setCell(3, 'received_qty', '2');
   // combobox: category from past values
-  const cat = row(3).locator('[data-f="category"]'); await cat.click(); await cat.fill('bags');
+  await page.waitForTimeout(600); const cat = row(3).locator('[data-f="category"]'); await cat.click(); await cat.fill(''); await cat.type('bags', { delay: 30 });
   await page.waitForSelector('#combo:not(.hidden) div'); await shot(page, '2-combo');
   await page.locator('#combo div', { hasText: 'Bags & Accessories' }).first().dispatchEvent('mousedown'); await page.waitForTimeout(400);
   ok(await cat.inputValue() === 'Bags & Accessories', 'picked from dropdown');

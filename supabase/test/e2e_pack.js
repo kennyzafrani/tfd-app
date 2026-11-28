@@ -21,6 +21,7 @@ const csvOf = (head, rows) => '﻿' + [head, ...rows.map(r => head.map(h => r[h]
   await page.evaluate(() => server('POST', '/api/users', { name: 'Pat', login: 'pat', password: 'password123', role: 'packer' }));
   await page.evaluate(() => rpc('tfd_set_setting', { p_key: 'platform.tiktok', p_value: { label: 'TikTok', pct_sale_bp: 600, pct_ship_bp: 600, fixed_cents: 0, typical_ship_cents: 800 }, p_effective_from: null, p_reason: 'test' }));
   await page.evaluate(() => rpc('tfd_set_setting', { p_key: 'inventory', p_value: { required_fields: ['received_qty'], show_suggest_max_units: 5, show_suggest_min_shows: 8, low_stock_default: 2 }, p_effective_from: null, p_reason: 'test' }));
+  await page.evaluate(() => rpc('tfd_split_update', { p_whatnot_pct: 0, p_tiktok_pct: 100, p_reason: 'test: all stock to TikTok' }));
   const lot = path.join(OUT, 'lot.csv');
   fs.writeFileSync(lot, 'Supplier,Invoice #,Date,Brand,Model #,Color Code,Lens Size,UPC,Product Name,Color Name,Invoiced Qty,Received Qty,Unit Cost,Retail Price,Weight (oz),Category,Subcategory,Specs,Image URL,Bin\r\n' + [
     'Designer Eyes,INV-1,2026-11-10,Ray-Ban,RB3025,001,58,8053672000001,Aviator Classic Gold,Gold/Green,6,6,50.00,163.00,1.5,Bags & Accessories,Sunglasses,,,Q-01',

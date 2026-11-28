@@ -76,9 +76,9 @@ async function showSetup(main, id) {
   const [opt, s] = await Promise.all([rpc('tfd_lineup_options'), id ? rpc('tfd_show', { p_id: id }) : null]);
   if (s && (s.status === 'finalized' || s.status === 'matched')) { location.hash = '#shows/' + id; return; }
   const hasPulls = s ? s.pulls.some(p => p.status !== 'void') : false;
-  const v = s ? { type: s.type, platform: s.platform, name: s.name || '', list_id: s.list_id || '', split_mode: s.split_mode || 'even', fees: { ...s.fees },
+  const v = s ? { type: s.type, platform: s.platform, name: s.name || '', list_id: s.list_id || '', split_mode: s.split_mode || 'even', fees: { ...s.fees }, stock_mode: s.stock_mode || 'platform',
       people: s.people.map(p => ({ profile_id: p.profile_id, role: p.role, hourly_cents: p.hourly_cents, commission_bp: p.commission_bp, lead: p.lead })) }
-    : { type: 'live', platform: 'tiktok', name: '', list_id: '', split_mode: 'even', fees: { ...opt.platforms.tiktok }, people: [] };
+    : { type: 'live', platform: 'tiktok', name: '', list_id: '', split_mode: 'even', fees: { ...opt.platforms.tiktok }, stock_mode: 'platform', people: [] };
   const person = pid => opt.people.find(p => p.id === Number(pid));
   const rateFor = (pid, role) => { const p = person(pid); return p ? p[role] : { hourly_cents: 0, commission_bp: 0 }; };
   const lock = hasPulls ? 'disabled title="Can\'t change once the show has pulls"' : '';
@@ -91,7 +91,9 @@ async function showSetup(main, id) {
         <label class="f">Fee: % of shipping<div class="affix"><input id="f_ship" type="number" min="0" step="0.01" style="width:80px"><span>%</span></div></label>
         <label class="f">Fixed fee per order<div class="affix"><span>$</span><input id="f_fix" type="number" min="0" step="0.01" style="width:80px"></div></label></div>
       <p class="muted small" id="plhelp"></p></div>
-    <div class="panel"><h2>3. Inventory</h2><label class="f">What can be run on this show<select id="li" class="inp" ${lock}><option value="">Full inventory</option>
+    <div class="panel"><h2>3. Inventory</h2><div class="seg" id="smode">${[['platform', 'Platform inventory'], ['all', 'All inventory']].map(([k, l]) => `<button data-v="${k}" class="${v.stock_mode === k ? 'on' : ''}" ${lock}>${l}</button>`).join('')}</div>
+      <p class="muted small" id="smhelp"></p>
+      <label class="f" style="margin-top:10px">What can be run on this show<select id="li" class="inp" ${lock}><option value="">Full inventory</option>
       ${opt.lists.map(l => `<option value="${l.id}" ${String(v.list_id) === String(l.id) ? 'selected' : ''}>${esc(l.name)}${l.pct ? ` (${l.pct}% of stock, hard cap)` : ''}</option>`).join('')}</select></label>
       <p class="muted small">Make lists in Inventory → Lists. A % list caps each SKU at that % of its available units, fixed when the show is created.</p></div>
     <div class="panel"><div class="head"><h2 style="margin:0">4. Lineup</h2><button class="btn" id="addp">Add person</button></div>
@@ -107,6 +109,9 @@ async function showSetup(main, id) {
     $('#tyhelp').textContent = v.type === 'live' ? 'Scan every pull live. Each scan holds a unit until the show is finalized. A buyer\'s choice is just scanning the item they picked.'
       : 'Export your list to the platform before the show. Scans look items up; turn on Record win to log what a buyer picked.';
     $('#pl').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v.platform));
+    $('#smode').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.v === v.stock_mode); if (b.dataset.v === 'platform') b.textContent = platName(v.platform) + ' inventory'; });
+    $('#smhelp').textContent = v.stock_mode === 'platform' ? `Only units assigned to ${platName(v.platform)} (Inventory → Platforms) can be run. The other platform's units are never touched.`
+      : `Every available unit can be run, including the other platform's. For days when only one platform is live.`;
     const d = opt.platforms[v.platform];
     $('#plhelp').innerHTML = `Default from Settings: ${feeTxt(d)}. Change it here for a promo (e.g. 0%); it only affects this show and locks when the show is finalized. ${v.platform === 'whatnot' ? 'Giveaways allowed.' : 'No giveaways on TikTok.'}`;
   };
@@ -141,11 +146,13 @@ async function showSetup(main, id) {
     const role = free.role === 'streamer' ? 'streamer' : 'assistant';
     v.people.push({ profile_id: free.id, role, ...pick(rateFor(free.id, role)), lead: false }); drawPeople();
   };
+  $('#smode').querySelectorAll('button').forEach(b => b.onclick = () => { if (hasPulls) return; v.stock_mode = b.dataset.v; help(); });
   $('#sv').onclick = async () => {
     try {
       const fees = { pct_sale_bp: toBp($('#f_sale')), pct_ship_bp: toBp($('#f_ship')), fixed_cents: toBp($('#f_fix')), typical_ship_cents: v.fees.typical_ship_cents ?? null };
       const sid = await rpc('tfd_show_save', { p_id: id, p: { type: v.type, platform: v.platform, name: $('#nm').value, list_id: $('#li').value || null, split_mode: v.split_mode, fees,
         people: v.people.map(p => ({ ...p, lead: v.split_mode === 'lead' && p.lead })) } });
+      if (v.stock_mode !== ((s && s.stock_mode) || 'platform')) await rpc('tfd_show_stock_mode', { p_show: sid, p_mode: v.stock_mode });
       toast(id ? 'Setup saved' : 'Show is live'); location.hash = '#shows/' + sid;
     } catch (e) { $('#se').textContent = e.message; }
   };
@@ -190,7 +197,7 @@ async function liveScreen(main, s) {
   loadQ().forEach(q => { if (L.avail[q.sku] != null) L.avail[q.sku]--; L.used[q.sku] = (L.used[q.sku] || 0) + 1; });
 
   main.innerHTML = `<div class="live">
-    <div class="livebar"><div><a href="#shows" class="small">← Shows</a><div class="lname">${esc(s.label)}</div><div class="muted small">${platName(s.platform)} · ${listed ? 'Listed show' : 'Live mapping'} · ${esc(s.list_name)}${s.list_pct ? ` (${s.list_pct}% cap)` : ''}</div></div>
+    <div class="livebar"><div><a href="#shows" class="small">← Shows</a><div class="lname">${esc(s.label)}</div><div class="muted small">${platName(s.platform)} · ${listed ? 'Listed show' : 'Live mapping'} · ${s.stock_mode === 'all' ? 'All inventory' : platName(s.platform) + ' inventory'} · ${esc(s.list_name)}${s.list_pct ? ` (${s.list_pct}% cap)` : ''}</div></div>
       <div class="lstat"><span class="tag live">● LIVE</span></div>
       <div class="lstat"><span class="muted small">${listed ? 'Next win' : 'Part'}</span><b class="big" id="prt"></b></div>
       ${listed ? '' : '<div class="lstat pullbox"><span class="muted small">NEXT PULL</span><b class="huge" id="nxt"></b></div>'}
@@ -295,7 +302,7 @@ async function liveScreen(main, s) {
       try { const r = await rpc('tfd_scan', { p_show: s.id, p_sku: sku, p_client_id: uuid(), p_kind: L.giveNext ? 'giveaway' : 'normal' }); return afterServerScan(r); }
       catch (e) { beep('bad'); return msg(esc(isNetErr(e) ? `SKU ${sku} isn't in this device's list and there's no connection to check it.` : e.message), 'bad'); }
     }
-    if ((L.avail[sku] || 0) <= 0) { beep('bad'); $('#card').innerHTML = cardHtml(c, { left: 0 }); return msg('<b>Out of stock — unable to run</b>', 'bad big'); }
+    if ((L.avail[sku] || 0) <= 0) { beep('bad'); $('#card').innerHTML = cardHtml(c, { left: 0 }); return msg(`<b>${s.stock_mode === 'all' || (c.available_all ?? 0) <= (c.available ?? 0) ? 'Out of stock' : 'None left in the ' + platName(s.platform) + ' inventory'} — unable to run</b>`, 'bad big'); }
     if (L.caps && L.caps[sku] != null && (L.used[sku] || 0) >= L.caps[sku]) { beep('bad'); $('#card').innerHTML = cardHtml(c, { left: L.avail[sku] }); return msg(`<b>List limit reached (${L.caps[sku]} for this show) — unable to run</b>`, 'bad big'); }
     // live mapping: running the same item over and over is normal, so no "scanned twice?" check here
     let outside = false;
