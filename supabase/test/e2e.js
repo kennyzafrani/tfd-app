@@ -103,6 +103,8 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
 
   // listed show on TikTok: export with starting price, lookups, Record win
   await page.goto(BASE + '/#shows/new'); await page.waitForSelector('#ty');
+  ok((await page.locator('#ty button').count()) === 1, 'Listed shows hidden for now');
+  await page.evaluate(() => { window.TFD_LISTED = true; }); await page.goto(BASE + '/#shows'); await page.goto(BASE + '/#shows/new'); await page.waitForSelector('#ty button[data-v="listed"]');
   await page.click('#ty button[data-v="listed"]'); await page.click('#addp'); await page.click('#sv'); await page.waitForSelector('#scan');
   await page.click('#ex'); await page.waitForTimeout(600);
   if (await page.locator('#yu').count()) { await page.click('#yu'); await page.waitForTimeout(400); }

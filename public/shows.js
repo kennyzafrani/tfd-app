@@ -83,7 +83,7 @@ async function showSetup(main, id) {
   const rateFor = (pid, role) => { const p = person(pid); return p ? p[role] : { hourly_cents: 0, commission_bp: 0 }; };
   const lock = hasPulls ? 'disabled title="Can\'t change once the show has pulls"' : '';
   main.innerHTML = `<div class="head"><div><a href="${id ? '#shows/' + id : '#shows'}" class="small">← ${id ? 'Back to show' : 'All shows'}</a><h1>${id ? 'Edit show setup' : 'New show'}</h1></div></div>
-    <div class="panel"><h2>1. Show type</h2><div class="seg" id="ty">${[['live', 'Live mapping (random pulls)'], ['listed', 'Listed']].map(([k, l]) => `<button data-v="${k}" class="${v.type === k ? 'on' : ''}" ${lock}>${l}</button>`).join('')}</div>
+    <div class="panel"><h2>1. Show type</h2><div class="seg" id="ty">${[['live', 'Live mapping (random pulls)'], ['listed', 'Listed']].filter(([k]) => k !== 'listed' || LISTED_ON() || v.type === 'listed').map(([k, l]) => `<button data-v="${k}" class="${v.type === k ? 'on' : ''}" ${lock}>${l}</button>`).join('')}</div>
       <p class="muted small" id="tyhelp"></p></div>
     <div class="panel"><h2>2. Platform & fee</h2><div class="seg" id="pl">${[['tiktok', 'TikTok'], ['whatnot', 'Whatnot']].map(([k, l]) => `<button data-v="${k}" class="${v.platform === k ? 'on' : ''}" ${lock}>${l}</button>`).join('')}</div>
       <div class="grid" style="margin-top:12px">
@@ -158,6 +158,9 @@ async function showSetup(main, id) {
   };
   fillFees(); help(); drawPeople();
 }
+
+// Listed shows are turned off for now (random pulls only); flip to true to bring them back. Existing listed shows still open.
+const LISTED_ON = () => window.TFD_LISTED === true;   // tests turn it on with window.TFD_LISTED = true
 
 // ================================================================ show page (by stage)
 async function showPage(main, id) {
