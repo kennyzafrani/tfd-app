@@ -111,6 +111,7 @@ const TABS = [
   { id: 'shows', label: 'Shows', phase: 3, can: p => p.live_mapping !== 'none' },
   { id: 'fulfillment', label: 'Fulfillment', phase: 5, can: p => p.fulfillment },
   { id: 'payroll', label: 'Payroll', phase: 6, can: p => p.payroll !== 'none' },
+  { id: 'ledger', label: 'Ledger', can: () => ['admin', 'claude'].includes(S.state.me.role) },
   { id: 'settings', label: 'Settings', can: p => p.settings !== 'no' },
   { id: 'activity', label: 'Activity Log', can: p => p.activity_log },
 ];
@@ -136,7 +137,6 @@ function route() {
       <svg viewBox="0 0 24 24" aria-hidden="true">${ICON[t.id]}</svg><span>${t.label}</span></a>`).join('')}</nav>
     <div class="mdrawer hidden" id="mdrawer"><div class="mpanel"><div class="brand">THE FRAME DROP</div>
       ${menu.map(t => `<a href="#${t.id}" class="${t.id === id ? 'on' : ''}">${t.label}</a>`).join('')}
-      ${S.state.me.role === 'admin' ? '<a class="off">Accounting <span class="small">(coming later)</span></a>' : ''}
       <div class="who"><span>${esc(S.state.me.name)} · ${esc(S.state.me.role)}</span><button id="lock2">Sign out</button></div></div></div></div>`;
   $('#lock').onclick = $('#lock2').onclick = async () => { await signOut(); await boot(); };
   const drawer = $('#mdrawer');
@@ -150,6 +150,7 @@ function route() {
   if (id === 'dashboard') return renderDashboard();
   if (id === 'fulfillment') return renderFulfillment();
   if (id === 'payroll') return renderPayroll();
+  if (id === 'ledger') return renderLedger();
   $('#main').innerHTML = `<div class="panel placeholder"><h1>${tab.label}</h1>
     <p class="muted">This tab is fully spec'd and gets built in Phase ${tab.phase}.</p></div>`;
 }

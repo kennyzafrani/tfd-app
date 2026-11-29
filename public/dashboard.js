@@ -40,8 +40,9 @@ async function renderDashboard() {
   DASH.f = DASH.f || loadF();
   main.innerHTML = '<div class="panel muted">Loading…</div>';
   let d;
-  let iv = null;
-  try { [d, iv] = await Promise.all([rpc('tfd_dashboard', { p: toQuery(DASH.f) }), rpc('tfd_inventory_value').catch(() => null)]); } catch (e) { if (stillOn('dashboard')) main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
+  let iv = null, refs = null;
+  const qd = toQuery(DASH.f);
+  try { [d, iv, refs] = await Promise.all([rpc('tfd_dashboard', { p: qd }), rpc('tfd_inventory_value').catch(() => null), rpc('tfd_returns_summary', { p_from: qd.from || null, p_to: qd.to || null }).catch(() => null)]); } catch (e) { if (stillOn('dashboard')) main.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; return; }
   if (!stillOn('dashboard')) return;
   const f = DASH.f, T = d.totals, P = d.previous, C = d.choices;
   const netRev = o => o && o.revenue_cents != null && o.fees_cents != null ? Number(o.revenue_cents) - Number(o.fees_cents) : null;   // what actually comes in: revenue − platform fee
@@ -77,7 +78,7 @@ async function renderDashboard() {
       tile('Hourly pay', prod ? '—' : money(T.hourly_pay_cents), 'hourly_pay_cents', 'streamers + assistants', true), tile('Commission', money(T.commission_cents), 'commission_cents', null, true),
       tile('Streamer pay total', prod ? '—' : money(totalPay), null, null, true),
       tile('Ad / marketing', prod ? '—' : money((T.ad_spend_cents || 0) + Number(T.giveaway_cost_cents || 0)), null, `ads ${prod ? '—' : money(T.ad_spend_cents)} + giveaways ${money(T.giveaway_cost_cents)}`, true),
-      tile('Refunds', '0 · $0.00', null, 'arrive with Fulfillment'),
+      tile('Refunds', refs ? `${num(refs.count, 0)} · ${money(refs.refund_cents)}` : '—', null, refs && refs.count ? `fee back ${money(refs.fee_back_cents)} · ${refs.restocked} restocked, ${refs.defective} defective` : 'returns logged in Ledger'),
       tile('Inventory value', iv ? money(iv.cost_cents) : '—', null, iv ? `at cost, on hand now · ${num(iv.units, 0)} units, ${num(iv.skus, 0)} SKUs · retail ${money(iv.retail_cents)}` : '')];
   const perHour = prod || !H ? '' : `<div class="panel"><h3 style="margin-top:0">Per hour <span class="muted small">(${num(H, 2)} h)</span></h3><div class="grid stats">
       ${(sv ? [['Revenue', T.revenue_cents], ['Hourly pay', T.hourly_pay_cents], ['Commission', T.commission_cents], ['Total pay', totalPay]]
