@@ -71,7 +71,8 @@ that number only (never by time).
 0001 phase1 · 0002 inventory · 0003 lots · 0004–0006 · 0007 shows · 0008 show flow · 0009 show import ·
 0010–0012 matching/dashboard · 0013–0014 fulfillment · 0015 payroll · 0016 pack bulk / inventory value ·
 0017 lot column edit · 0018 platform stock · 0019 product names · 0020 net revenue · 0021 returns + ledger ·
-**0022 Whatnot launch** (Framedrop Bundles, Whatnot listings shows, export = Whatnot share).
+**0022 Whatnot launch** (Framedrop Bundles, Whatnot listings shows, export = Whatnot share) ·
+**0023 receiving substitutions** (branch `claude/project-thread-39173f`; SQL file given to Kenny Dec 12, not yet run).
 
 ## 4. How changes ship (follow exactly)
 
@@ -105,7 +106,7 @@ Afterward reset sequences to `max(id)` (or 1 if empty) — Kenny wants clean ids
 - `bash supabase/test/run_db.sh` → fresh DB, every migration in order with its phase test, then a
   safe-update lint. Must print **ALL DATABASE TESTS PASSED**.
 - `bash supabase/test/run_e2e.sh` → Playwright browser tests against `test/fake_supabase.js` on :8899:
-  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot`. Must print **ALL BROWSER TESTS PASSED**.
+  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot e2e_subst`. Must print **ALL BROWSER TESTS PASSED**.
 - `headers.json` holds the real TikTok (63) and Whatnot (22) CSV header rows (headers only, no data).
 - Tests use synthetic data only. Beauty Benders sample files were format reference only — never use BB data.
 
@@ -157,10 +158,13 @@ user. Full steps are in the Operator Manual. Summary:
    images come from the invoice or are looked up and uploaded by hand.
 
 ### Agreed rules not built yet
-- **Receiving substitutions:** wrong item received → invoiced line gets received 0 (short), added row
-  "not on invoice" with **cost blank / cost pending** (never assume the invoiced line's price — the substitute
-  may not be billed). Lot report lists it. Open question for Kenny: block a cost-pending SKU from shows until
-  cost is entered (recommended) or allow with no floor.
+- (Built in 0023, see below.) **Receiving substitutions:** wrong item received → invoiced line gets received 0
+  (short), added row ticked **Not on invoice** with cost blank = **cost pending** (never assume the invoiced
+  line's price). Kenny decided (Dec 12): this is the ONLY exception to "cost is a must"; a cost-pending SKU is
+  **blocked from shows** (scan/bundle/buyer's choice refused, left out of Whatnot export, no floor shown) and
+  its units can't leave stock (sale or adjustment) until cost is entered via **Enter cost** on the lot
+  (`tfd_lot_cost_set`, $0 allowed). Pending = `cost_layers.unit_cost_cents is null` (guard trigger: only on a
+  not-on-invoice lot row). Same product on the invoice and extra → row status `twin`, same SKU.
 - **Whatnot giveaway cards:** bought in the Whatnot app, live in Whatnot's giveaway inventory, never TFD stock.
   Each card given away = that show's marketing spend (like ad spend); no commission effect. Don't build the
   matching until Kenny sends a real show report containing one.
