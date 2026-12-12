@@ -32,13 +32,21 @@ async function token() {
   s.last = Date.now(); saveSession(s);
   return s.access;
 }
+// double-click guard: the button that started a save stays disabled until the server answers, so a second click can't save twice
+let lastBtn = null, lastBtnAt = 0;
+document.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('button') : null; if (b) { lastBtn = b; lastBtnAt = Date.now(); } }, true);
 async function rpc(fn, args = {}) {
-  const t = await token();
-  if (!t && S.state && S.state.me) { await boot(); throw new Error('Signed out'); }
-  const r = await fetch(`${CFG.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: CFG.anonKey, ...(t ? { Authorization: 'Bearer ' + t } : CFG.anonKey.startsWith('eyJ') ? { Authorization: 'Bearer ' + CFG.anonKey } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.message || 'Request failed');
-  return d;
+  const btn = lastBtn && Date.now() - lastBtnAt < 1500 && !lastBtn.disabled ? lastBtn : null;
+  lastBtn = null;
+  if (btn) btn.disabled = true;
+  try {
+    const t = await token();
+    if (!t && S.state && S.state.me) { await boot(); throw new Error('Signed out'); }
+    const r = await fetch(`${CFG.url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: CFG.anonKey, ...(t ? { Authorization: 'Bearer ' + t } : CFG.anonKey.startsWith('eyJ') ? { Authorization: 'Bearer ' + CFG.anonKey } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.message || 'Request failed');
+    return d;
+  } finally { if (btn) btn.disabled = false; }
 }
 async function server(method, path, body) {   // the website's own server functions (/api/...)
   const t = await token();

@@ -109,7 +109,7 @@ function logReturn() {
           <div class="actions"><button class="btn primary" id="ry" disabled>Log return</button></div>`;
         let disp = null;
         m.querySelectorAll('#rdisp button').forEach(x => x.onclick = () => { disp = x.dataset.v; m.querySelectorAll('#rdisp button').forEach(y => y.classList.toggle('on', y === x));
-          m.querySelector('#rhelp').textContent = disp === 'restock' ? 'The unit goes back in stock at its original cost, into Unassigned (Inventory → Platforms).' : 'The unit doesn\'t come back; its cost is written off.';
+          m.querySelector('#rhelp').textContent = disp === 'restock' ? 'The unit goes back in stock at its original cost, back on the platform it was sold on (Inventory → Platforms).' : 'The unit doesn\'t come back; its cost is written off.';
           m.querySelector('#ry').disabled = false; });
         m.querySelector('#ry').onclick = async () => {
           try { const x = await rpc('tfd_return_create', { p_order: r.id, p_disposition: disp, p_note: m.querySelector('#rn').value });
