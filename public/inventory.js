@@ -328,7 +328,7 @@ async function lotView(el, id) {
     const x = await rpc('tfd_receipt', { p_id: id });
     if (x.lines.length !== lines.length) return reload();
     x.lines.forEach(nl => { const i = lines.findIndex(l => l.id === nl.id); if (i >= 0) lines[i] = nl; });
-    r.issues = x.issues; decorate();
+    r.issues = x.issues; r.warnings = x.warnings || []; decorate();
   };
   const save = (line, patch) => {
     Object.assign(line, patch);
@@ -375,6 +375,7 @@ async function lotView(el, id) {
     const units = lines.reduce((a, l) => a + (l.received_qty ?? l.invoiced_qty ?? 0), 0), cost = lines.reduce((a, l) => a + (l.received_qty ?? l.invoiced_qty ?? 0) * (l.unit_cost_cents || 0), 0);
     const n = r.issues.length;
     $('#issues').innerHTML = `<div class="actions" style="justify-content:space-between;align-items:flex-start"><div><b>${units}</b> units · <b>${money(cost)}</b> at cost
+        ${(r.warnings || []).map(w => `<div class="note warn" style="margin-top:10px" data-dupwarn>${esc(w)}</div>`).join('')}
         ${n ? `<div class="note bad" style="margin-top:10px"><b>Can't confirm yet. ${n} thing${n === 1 ? '' : 's'} to fix:</b><ul style="margin:6px 0 0 18px;padding:0">${r.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}</div>
       <button class="btn primary" id="confirm" ${n ? 'disabled' : ''}>${n ? `Confirm count (${n} left)` : 'Confirm count'}</button></div>`;
     $('#confirm').onclick = confirmLot;
@@ -429,6 +430,7 @@ async function lotView(el, id) {
     const pend = lines.filter(l => l.not_on_invoice && l.unit_cost_cents === null).reduce((a, l) => a + (l.received_qty ?? 0), 0);
     const m = modal(`<h2>Confirm count</h2><p>Adds <b>${units}</b> units (<b>${money(cost)}</b> at cost) to stock${newN ? ` and creates <b>${newN}</b> new SKU(s)` : ''}.</p>
       ${unbinned ? `<div class="note warn">${unbinned} new SKU(s) have no bin and will go to <b>NOT_ASSIGNED</b>.</div>` : ''}
+      ${(r.warnings || []).map(w => `<div class="note warn">${esc(w)}</div>`).join('')}
       ${short.length ? `<div class="note warn">${short.length} row(s) differ from the invoice. They'll be flagged for a supplier claim.</div>` : ''}
       ${pend ? `<div class="note warn"><b>${pend}</b> unit(s) not on the invoice have <b>cost pending</b>. Their SKU(s) can't be used in shows until you enter the cost on this lot.</div>` : ''}
       <div class="err" id="ce" style="white-space:pre-line"></div><div class="actions"><button class="btn primary" id="cy">Confirm count</button></div>`);

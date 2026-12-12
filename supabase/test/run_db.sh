@@ -20,6 +20,6 @@ step "0008" "test_show_flow"
 step "0009 0010 0011 0012" "test_show_import test_dashboard"
 step "0013 0014" "test_fulfillment"
 step "0015" "test_payroll"
-for m in 0016 0017 0018 0019 0020 0021 0022 0023 0024 0025; do f=$(ls migrations/${m}_*.sql 2>/dev/null) || continue; run $f; [ -f test/test_$m.sql ] && run test/test_$m.sql; done
+for m in $(seq -w 16 40 | sed "s/^/00/"); do f=$(ls migrations/${m}_*.sql 2>/dev/null) || continue; run $f; [ -f test/test_$m.sql ] && run test/test_$m.sql; done
 run test/safeupdate_lint.sql
 [ $FAILED -eq 0 ] && echo "ALL DATABASE TESTS PASSED" || { echo "SOME DATABASE TESTS FAILED"; exit 1; }

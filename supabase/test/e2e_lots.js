@@ -73,6 +73,12 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   ok((await page.textContent('#matchall')).includes('(2)'), 'match all shows 2');
   await page.click('#matchall'); await page.waitForTimeout(800);
   ok((await page.locator('.mcell .tag', { hasText: 'Matched' }).count()) === 2, 'both matched by UPC');
+  // same invoice # as lot 1 (typed differently): yellow warning, confirm not blocked by it; fixing the # clears it
+  await page.fill('#hi', 'inv 1042'); await page.press('#hi', 'Tab'); await page.waitForSelector('[data-dupwarn]');
+  ok((await page.textContent('[data-dupwarn]')).includes('INV-1042') && (await page.textContent('[data-dupwarn]')).includes('same shipment twice'), 'duplicate invoice warning shown');
+  await shot(page, '4b-dup-invoice');
+  await page.fill('#hi', 'INV-1050'); await page.press('#hi', 'Tab'); await page.waitForTimeout(800);
+  ok((await page.locator('[data-dupwarn]').count()) === 0, 'warning gone once the invoice # is fixed');
   // photo
   const png = path.join(OUT, 'box.png');
   fs.writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR42mP8z8DwnwEJMDKQIAAAiH8D/1Rv7dwAAAAASUVORK5CYII=', 'base64'));
