@@ -25,11 +25,12 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   await page.goto(BASE + '/#inventory/lots'); await page.waitForSelector('#tpl');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#tpl')]);
   const tpl = fs.readFileSync(await dl.path(), 'utf8').trim().split(/\r?\n/);
-  ok(tpl.length === 1 && tpl[0].startsWith('Supplier,Invoice #,Date,Brand'), 'template = headers only');
+  ok(tpl.length === 1 && tpl[0].startsWith('Brand,UPC,Model #,Received Qty,Bin,Unit Cost') && !tpl[0].includes('Supplier'), 'template = headers only, receiver columns first, no supplier/invoice/date');
 
   // Lot 1 from CSV
   const csv = path.join(OUT, 'lot1.csv');
-  fs.writeFileSync(csv, tpl[0] + '\r\n' + [
+  // older files that still carry Supplier/Invoice #/Date columns keep working
+  fs.writeFileSync(csv, 'Supplier,Invoice #,Date,Brand,Model #,Color Code,Lens Size,UPC,Product Name,Color Name,Invoiced Qty,Received Qty,Unit Cost,Retail Price,Weight (oz),Category,Subcategory,Specs,Image URL,Bin' + '\r\n' + [
     'Designer Eyes,INV-1042,2026-11-10,Ray-Ban,RB3025,001,58,8053672000001,Aviator Classic Gold,Gold/Green,10,10,50.00,163.00,1.5,Bags & Accessories,Sunglasses,,,Q-01',
     'Designer Eyes,INV-1042,2026-11-10,Prada,PR 17WS,1AB5S0,49,,Prada Symbole,Black,5,4,90.00,430.00,1.2,Bags & Accessories,Sunglasses,,,',
     'Designer Eyes,INV-1042,2026-11-10,Oakley,OO9208,,,,,,2,,70.00,,,,,,,'].join('\r\n'));
@@ -48,9 +49,9 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   const row = n => page.locator('tr[data-lid]').nth(n - 1);
   const setCell = async (n, f, v) => { const c = row(n).locator(`[data-f="${f}"]`); await c.click(); await c.fill(v); await c.press('Tab'); await page.waitForTimeout(350); };
   await setCell(2, 'upc', '8056597000002');
-  await setCell(3, 'color_code', '920801'); await setCell(3, 'lens_size', '60'); await setCell(3, 'name', 'Oakley Flak'); await setCell(3, 'upc', '888392000003'); await setCell(3, 'retail_cents', '180'); await setCell(3, 'received_qty', '2');
+  await setCell(3, 'color_code', '920801'); await setCell(3, 'lens_size', '60'); await setCell(3, 'upc', '888392000003'); await setCell(3, 'retail_cents', '180'); await setCell(3, 'received_qty', '2');
   // combobox: category from past values
-  const cat = row(3).locator('[data-f="category"]'); await cat.click(); await cat.fill('bags');
+  await page.waitForTimeout(600); const cat = row(3).locator('[data-f="category"]'); await cat.click(); await cat.fill(''); await cat.type('bags', { delay: 30 });
   await page.waitForSelector('#combo:not(.hidden) div'); await shot(page, '2-combo');
   await page.locator('#combo div', { hasText: 'Bags & Accessories' }).first().dispatchEvent('mousedown'); await page.waitForTimeout(400);
   ok(await cat.inputValue() === 'Bags & Accessories', 'picked from dropdown');
@@ -64,7 +65,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   // Lot 2: returning piece by UPC + Match all, plus photo
   await page.goto(BASE + '/#inventory/lots'); await page.waitForSelector('#newr');
   const csv2 = path.join(OUT, 'lot2.csv');
-  fs.writeFileSync(csv2, tpl[0] + '\r\n' + ',,,,,,,8053672000001,,,3,3,52.00,,,,,,,\r\n,,,,,,,888392000003,,,1,1,71.00,,,,,,,');
+  fs.writeFileSync(csv2, tpl[0] + '\r\n' + ',8053672000001,,3,,52.00,,,,3,,,,,,,\r\n,888392000003,,1,,71.00,,,,1,,,,,,,');
   await page.click('#newr'); await page.fill('#rs', 'Desi'); await page.waitForSelector('#combo:not(.hidden) div');
   await page.locator('#combo div', { hasText: 'Designer Eyes' }).first().dispatchEvent('mousedown');
   await page.fill('#ri', 'INV-1050'); await page.setInputFiles('#rf', csv2); await page.click('#rgo');

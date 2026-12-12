@@ -114,7 +114,7 @@ const utcWN = d => d.toISOString().replace('T', ' ').slice(0, 23);
   // ---- Whatnot random pull show
   await page.goto(BASE + '/#shows/new'); await page.waitForSelector('#ty'); await page.click('#pl button[data-v="whatnot"]'); await page.click('#smode button[data-v="all"]'); await page.click('#addp'); await page.click('#sv'); await page.waitForSelector('#scan');
   await scan('100002'); await scan('100001');
-  await page.click('#gv'); await scan('100002');
+  await scan('100002');   // giveaway button removed Dec 11; a $0 sale still matches
   await page.waitForFunction(() => document.querySelector('#sync').textContent === 'All saved');
   await page.click('#end'); await page.click('#ey'); await page.waitForSelector('#cgo');
   const wn = o => ({ order_id: o.id, order_numeric_id: '1', buyer_username: o.buyer, product_name: o.name, product_description: 'No Cancellations!', product_quantity: '1', original_item_price: o.price,
@@ -126,7 +126,7 @@ const utcWN = d => d.toISOString().replace('T', ' ').slice(0, 23);
     wn({ id: 'W9', name: '$25 Whatnot Gift Card', price: '0', buyer: 'we' })]));
   await page.setInputFiles('#cf', wnFile); await page.click('#cgo'); await page.waitForSelector('#otab');
   const ws = await page.textContent('#imp .stats');
-  ok(/Matched\s*3/.test(ws) && /Need a match\s*0/.test(ws) && /Failed \/ cancelled\s*1/.test(ws) && /Left out\s*1/.test(ws), 'Whatnot: 3 matched (incl. giveaway), 1 failed, gift card left out: ' + ws.replace(/\s+/g, ' '));
+  ok(/Matched\s*3/.test(ws) && /Need a match\s*0/.test(ws) && /Failed \/ cancelled\s*1/.test(ws) && /Left out\s*1/.test(ws), 'Whatnot: 3 matched (incl. a $0 sale), 1 failed, gift card left out: ' + ws.replace(/\s+/g, ' '));
   await shot(page, 'i5-whatnot');
   await hoursFull(); await page.waitForSelector('#fz:not([disabled])');
   await page.click('#fz'); await page.click('#fy'); await page.waitForSelector('#unf');
