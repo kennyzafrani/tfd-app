@@ -379,7 +379,13 @@ const REQ_GROUPS = [
 ];
 async function secInventory(el) {
   const v = S.settings.settings.inventory;
-  el.innerHTML = `<div id="catw"></div><div class="panel"><div class="head"><h2>Inventory</h2>${historyLink('inventory')}</div>
+  const ex = S.settings.settings.stock_extra?.extra_to || 'whatnot';
+  el.innerHTML = `<div class="panel"><div class="head"><h2>Extra units go to</h2>${historyLink('stock_extra')}</div>
+    <p class="muted small">When a lot or an Update splits units by your Whatnot / TikTok %s, units that don't split evenly (a 1-of, the odd unit) go here.
+      Applies to new lots from now on; stock already placed doesn't move. You can still pick differently on each lot and each Update.</p>
+    <div class="row"><select id="sxt" class="inp">${[['whatnot', 'Whatnot'], ['tiktok', 'TikTok'], ['unassigned', 'Unassigned']].map(([k, l]) => `<option value="${k}" ${k === ex ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <button class="btn primary" id="sxs">Save</button></div></div>
+    <div id="catw"></div><div class="panel"><div class="head"><h2>Inventory</h2>${historyLink('inventory')}</div>
     <h3>Required when confirming a lot</h3><p class="muted small">Turn on what every lot must have before you can confirm the count. Unit cost is always required (profit and floors depend on it).
       Product fields are only checked on NEW SKUs. Matched SKUs already have them.</p>
     ${REQ_GROUPS.map(([g, fields]) => `<h3 class="small muted" style="margin:14px 0 2px">${g}</h3>` + fields.map(([k, l]) => `<div class="toggle"><span>${l}</span>${sw('if_' + k, v.required_fields.includes(k))}</div>`).join('')).join('')}
@@ -394,6 +400,8 @@ async function secInventory(el) {
       saveSetting('inventory', { required_fields: req, show_suggest_max_units: F.read.int('is_u'), show_suggest_min_shows: F.read.int('is_s'), low_stock_default: F.read.int('is_l') }, e.target);
     } catch (err) { toast(err.message, true); }
   };
+  $('#sxs').onclick = async e => { e.target.disabled = true;
+    try { const r = await rpc('tfd_extra_set', { p_to: $('#sxt').value, p_reason: null }); toast(r.unchanged ? 'No changes' : 'Saved'); await renderSettings(); } catch (err) { toast(err.message, true); e.target.disabled = false; } };
   wireHistory(el);
   await secCategoryWeights($('#catw'));
 }

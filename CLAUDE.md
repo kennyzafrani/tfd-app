@@ -110,7 +110,7 @@ Afterward reset sequences to `max(id)` (or 1 if empty) — Kenny wants clean ids
 - `bash supabase/test/run_db.sh` → fresh DB, every migration in order with its phase test, then a
   safe-update lint. Must print **ALL DATABASE TESTS PASSED**.
 - `bash supabase/test/run_e2e.sh` → Playwright browser tests against `test/fake_supabase.js` on :8899:
-  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot e2e_weight e2e_subst`. Must print **ALL BROWSER TESTS PASSED**.
+  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot e2e_weight e2e_subst e2e_extra`. Must print **ALL BROWSER TESTS PASSED**.
 - `headers.json` holds the real TikTok (63) and Whatnot (22) CSV header rows (headers only, no data).
 - Tests use synthetic data only. Beauty Benders sample files were format reference only — never use BB data.
 

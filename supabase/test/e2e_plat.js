@@ -16,6 +16,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   await page.evaluate(() => server('POST', '/api/users', { name: 'Ally', login: 'ally', password: 'password123', role: 'streamer' }));
   await page.evaluate(() => rpc('tfd_set_setting', { p_key: 'platform.tiktok', p_value: { label: 'TikTok', pct_sale_bp: 600, pct_ship_bp: 600, fixed_cents: 0, typical_ship_cents: 800 }, p_effective_from: null, p_reason: 'test' }));
   await page.evaluate(() => rpc('tfd_set_setting', { p_key: 'inventory', p_value: { required_fields: ['received_qty'], show_suggest_max_units: 5, show_suggest_min_shows: 8, low_stock_default: 2 }, p_effective_from: null, p_reason: 'test' }));
+  await page.evaluate(() => rpc('tfd_extra_set', { p_to: 'unassigned', p_reason: 'this test checks Unassigned odd units' }));   // 0029: default is Whatnot
   // split 50/50 from the Platforms page
   await page.goto(BASE + '/#inventory/platforms'); await page.waitForSelector('#pupd');
   ok((await page.textContent('#ptbl')).includes('No stock yet'), 'Platforms page, empty');
