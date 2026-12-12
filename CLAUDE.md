@@ -67,7 +67,7 @@ that number only (never by time).
 - Product names are automatic: "Brand - Model (Color name, Size mm)" (0019).
 - Returns + Ledger (0021): `returns`, `ledger_entries` (in/out/track), `tfd_ledger`, `tfd_return_*`.
 
-### Migrations (all live through 0029)
+### Migrations (all live through 0030)
 0001 phase1 · 0002 inventory · 0003 lots · 0004–0006 · 0007 shows · 0008 show flow · 0009 show import ·
 0010–0012 matching/dashboard · 0013–0014 fulfillment · 0015 payroll · 0016 pack bulk / inventory value ·
 0017 lot column edit · 0018 platform stock · 0019 product names · 0020 net revenue · 0021 returns + ledger ·
@@ -77,7 +77,8 @@ that number only (never by time).
 0025 unconfirm takes lot units off platforms · 0026 duplicate invoice warning ·
 **0027 split while live** (adds/moves/Update allowed mid-show; held units never move; lowering below a live Whatnot listing's export needs `p_confirm`) ·
 0028 puts back the lot cost-pending flag (0026 had dropped it; "Enter cost" button missing) ·
-**0029 extra units + moves** ("Extra units go to" Whatnot/TikTok/Unassigned: setting `stock_extra`, per lot `receipts.extra_to`, per Update `p_extra_to`; nothing lands in Unassigned unless chosen; `tfd_split_move` bulk moves all / N / % / a lot's units; Platforms filters by lot/supplier/brand).
+**0029 extra units + moves** ("Extra units go to" Whatnot/TikTok/Unassigned: setting `stock_extra`, per lot `receipts.extra_to`, per Update `p_extra_to`; nothing lands in Unassigned unless chosen; `tfd_split_move` bulk moves all / N / % / a lot's units; Platforms filters by lot/supplier/brand) ·
+**0030 lot send-to + brand rules** (`receipts.split_whatnot_pct/split_tiktok_pct` = "Send this lot to"; `split_rules` per brand; precedence lot > brand rule > saved split; Update `p_rules`).
 
 ## 4. How changes ship (follow exactly)
 
