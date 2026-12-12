@@ -67,13 +67,15 @@ that number only (never by time).
 - Product names are automatic: "Brand - Model (Color name, Size mm)" (0019).
 - Returns + Ledger (0021): `returns`, `ledger_entries` (in/out/track), `tfd_ledger`, `tfd_return_*`.
 
-### Migrations (all live through 0024)
+### Migrations (all live through 0027)
 0001 phase1 · 0002 inventory · 0003 lots · 0004–0006 · 0007 shows · 0008 show flow · 0009 show import ·
 0010–0012 matching/dashboard · 0013–0014 fulfillment · 0015 payroll · 0016 pack bulk / inventory value ·
 0017 lot column edit · 0018 platform stock · 0019 product names · 0020 net revenue · 0021 returns + ledger ·
 **0022 Whatnot launch** (Framedrop Bundles, Whatnot listings shows, export = Whatnot share) ·
 **0023 category weight** (`category_weights`; blank lot weight = category default; Settings → Inventory) ·
-**0024 receiving substitutions** (`receipt_lines.not_on_invoice`, cost pending = null layer cost, blocked from shows until `tfd_lot_cost_set`).
+**0024 receiving substitutions** (`receipt_lines.not_on_invoice`, cost pending = null layer cost, blocked from shows until `tfd_lot_cost_set`) ·
+0025 unconfirm takes lot units off platforms · 0026 duplicate invoice warning ·
+**0027 split while live** (adds/moves/Update allowed mid-show; held units never move; lowering below a live Whatnot listing's export needs `p_confirm`).
 
 ## 4. How changes ship (follow exactly)
 
