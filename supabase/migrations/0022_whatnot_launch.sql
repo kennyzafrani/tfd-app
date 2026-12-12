@@ -266,6 +266,7 @@ end $$;
 revoke execute on function tfd_whatnot_export(bigint, boolean) from public, anon;
 grant execute on function tfd_whatnot_export(bigint, boolean) to authenticated;
 revoke execute on function tfd_match_bundle(bigint), tfd_bundle_autoclose() from public, anon, authenticated;
+revoke execute on function tfd_bundle_start(bigint), tfd_bundle_scan(bigint, text), tfd_bundle_close(bigint) from public, anon;
 grant execute on function tfd_bundle_start(bigint), tfd_bundle_scan(bigint, text), tfd_bundle_close(bigint) to authenticated;
 
 -- show payload: bundle numbers on pulls + bundle counts for the live screen
