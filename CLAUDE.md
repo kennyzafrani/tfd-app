@@ -67,7 +67,7 @@ that number only (never by time).
 - Product names are automatic: "Brand - Model (Color name, Size mm)" (0019).
 - Returns + Ledger (0021): `returns`, `ledger_entries` (in/out/track), `tfd_ledger`, `tfd_return_*`.
 
-### Migrations (all live through 0028)
+### Migrations (all live through 0029)
 0001 phase1 · 0002 inventory · 0003 lots · 0004–0006 · 0007 shows · 0008 show flow · 0009 show import ·
 0010–0012 matching/dashboard · 0013–0014 fulfillment · 0015 payroll · 0016 pack bulk / inventory value ·
 0017 lot column edit · 0018 platform stock · 0019 product names · 0020 net revenue · 0021 returns + ledger ·
@@ -76,7 +76,8 @@ that number only (never by time).
 **0024 receiving substitutions** (`receipt_lines.not_on_invoice`, cost pending = null layer cost, blocked from shows until `tfd_lot_cost_set`) ·
 0025 unconfirm takes lot units off platforms · 0026 duplicate invoice warning ·
 **0027 split while live** (adds/moves/Update allowed mid-show; held units never move; lowering below a live Whatnot listing's export needs `p_confirm`) ·
-0028 puts back the lot cost-pending flag (0026 had dropped it; "Enter cost" button missing).
+0028 puts back the lot cost-pending flag (0026 had dropped it; "Enter cost" button missing) ·
+**0029 extra units + moves** ("Extra units go to" Whatnot/TikTok/Unassigned: setting `stock_extra`, per lot `receipts.extra_to`, per Update `p_extra_to`; nothing lands in Unassigned unless chosen; `tfd_split_move` bulk moves all / N / % / a lot's units; Platforms filters by lot/supplier/brand).
 
 ## 4. How changes ship (follow exactly)
 
@@ -120,7 +121,7 @@ Kenny chose "workflow manual + functions": Claude does admin work by calling `tf
 user. Full steps are in the Operator Manual. Summary:
 - **Receiving a lot:** from the receiver's template + supplier invoice → `tfd_receipt_create` →
   `tfd_receipt_confirm`. Flag every invoiced vs received difference.
-- **Platform split:** `tfd_split_update` (new stock goes to Unassigned until split).
+- **Platform split:** `tfd_split_update` / `tfd_split_move`. Extra units go where Settings → Inventory says (or the lot's own choice).
 - **Create shows** (live mapping, or "Whatnot listings" on Whatnot), reply with link + rates + inventory choice.
 - **After a show:** import TikTok "To Ship" or Whatnot show report, enter show start/end, hours, ad spend;
   fix obvious matches; anything unclear → Kenny; send the review; **finalize only when Kenny says "finalize"**.
