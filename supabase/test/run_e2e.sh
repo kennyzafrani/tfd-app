@@ -6,7 +6,7 @@ set -u
 cd "$(dirname "$0")/.."
 source test/pg.sh
 export NODE_PATH=$(npm root -g)
-TESTS=${1:-"e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger"}
+TESTS=${1:-"e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot"}
 FAILED=0
 for t in $TESTS; do
   DB=tfd_e2e

@@ -7,6 +7,7 @@ const PROBLEM = {
   duplicate: 'Another order already matched this pull #', no_pull: 'No scanned pull with this Part and #', no_pull_number: 'No pull # on this row',
   part_unknown: "Can't tell which Part (the listing name has no \"Part N\")", giveaway_line: 'Giveaway listing: pick the pull it was',
   no_win: 'No recorded win for this SKU', no_sku: 'No TFD SKU on this row', unmatched: 'Unmatched by you', outside_window: "Placed outside this show's time (another show?)",
+  no_bundle: 'No Framedrop Bundle with this # was scanned on this show', no_stock: 'Whatnot listing sold, but this SKU has no stock left',
   no_item: 'No item (gift card / sponsor line)', ignored_manual: 'Marked not part of this show', before_scan: 'Placed before its pull was scanned'
 };
 
@@ -78,7 +79,7 @@ async function openShowFile(path) {
 }
 
 const TZ_NAME = { 'America/New_York': 'Eastern', UTC: 'UTC', 'America/Chicago': 'Central', 'America/Denver': 'Mountain', 'America/Los_Angeles': 'Pacific' };
-const pullTxt = o => o.kind === 'win' ? `Win #${o.pull_no_matched}` : o.pull_part === 0 ? `Added #${o.pull_no_matched}` : `P${o.pull_part} #${o.pull_no_matched}`;
+const pullTxt = o => o.kind === 'bundle' ? `Bundle #${o.bundle_no} · frame ${o.bundle_part || o.pull_no_matched}` : o.kind === 'win' ? `Win #${o.pull_no_matched}` : o.pull_part === 0 ? `Added #${o.pull_no_matched}` : `P${o.pull_part} #${o.pull_no_matched}`;
 const fileTxt = o => o.pull_no != null ? `${o.part ? 'Part ' + o.part + ' ' : ''}#${o.pull_no}` : (o.file_sku ? 'SKU ' + o.file_sku : '—');
 
 async function showReview(s) {
@@ -154,7 +155,8 @@ async function showReview(s) {
       return `<tr>${head}<td><span class="tag off">${PROBLEM[o.problem] || esc(o.problem || '')}</span></td>
         <td><div class="row"><select class="inp" data-ps="${o.id}" style="max-width:260px"><option value="">Match to a pull…</option>${pullOpts}</select>
           <input class="inp mono" data-sk="${o.id}" placeholder="SKU" style="width:90px" inputmode="numeric"><button class="btn sm" data-sko="${o.id}">${o.problem === 'no_pull' && o.part != null && o.pull_no != null && s.type !== 'listed' ? `Add as P${o.part} #${o.pull_no}` : 'Use SKU'}</button></div>
-          ${o.problem === 'no_pull' ? `<div class="muted small" style="margin-top:4px">Sold but never scanned? Type the SKU that was sold to add it as this pull. Not a real sale? Delete it.</div>` : ''}</td>
+          ${o.problem === 'no_pull' ? `<div class="muted small" style="margin-top:4px">Sold but never scanned? Type the SKU that was sold to add it as this pull. Not a real sale? Delete it.</div>` : ''}
+          ${o.problem === 'no_bundle' ? `<div class="muted small" style="margin-top:4px">The bundle's frames were never scanned. Easiest: reopen the show, scan the bundle (numbers must line up), then import again. Use SKU only adds one frame.</div>` : ''}</td>
         <td><button class="btn sm danger" data-ig="${o.id}">Delete</button></td></tr>`;
     }
     if (mode === 'matched' || mode === 'floor' || mode === 'near') return `<tr class="${o.below_floor ? 'warnrow' : ''}">${head}<td>${pullTxt(o)} <span class="mono small">${o.sku}</span><div class="small">${esc(o.product || '')}${o.kind === 'giveaway' ? ' <span class="tag claude">Giveaway</span>' : ''}${o.how === 'manual' ? ' <span class="tag">by hand</span>' : ''}</div></td>

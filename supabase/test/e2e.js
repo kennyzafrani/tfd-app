@@ -101,11 +101,11 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl')]);
   ok(fs.readFileSync(await dl.path(), 'utf8').split('\n').length >= 5, 'mapping file downloaded');
 
-  // listed show on TikTok: export with starting price, lookups, Record win
+  // Whatnot listings show: export with starting price, lookups (no Record win)
   await page.goto(BASE + '/#shows/new'); await page.waitForSelector('#ty');
-  ok((await page.locator('#ty button').count()) === 1, 'Listed shows hidden for now');
+  ok((await page.locator('#ty button:visible').count()) === 1, 'TikTok: listed show type hidden');
   await page.evaluate(() => { window.TFD_LISTED = true; }); await page.goto(BASE + '/#shows'); await page.goto(BASE + '/#shows/new'); await page.waitForSelector('#ty button[data-v="listed"]');
-  await page.click('#ty button[data-v="listed"]'); await page.click('#addp'); await page.click('#sv'); await page.waitForSelector('#scan');
+  await page.click('#pl button[data-v="whatnot"]'); await page.click('#ty button[data-v="listed"]'); await page.click('#smode button[data-v="all"]'); await page.click('#addp'); await page.click('#sv'); await page.waitForSelector('#scan');
   await page.click('#ex'); await page.waitForTimeout(600);
   if (await page.locator('#yu').count()) { await page.click('#yu'); await page.waitForTimeout(400); }
   await page.waitForSelector('#xp'); await page.fill('#xp', '2');
@@ -115,8 +115,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   ok(row[hdr.indexOf('Price')] === '2.00' && row[hdr.indexOf('Condition')] === '', 'export price = starting price, condition blank');
   await scan('100003');
   ok((await page.textContent('#card')).includes('AVAILABLE'), 'listed: scan is a lookup');
-  await page.click('#wm'); await scan('100001'); await page.waitForTimeout(600);
-  ok((await page.textContent('#msg')).includes('Win #1'), 'Record win: win #1');
+  ok(!(await page.$('#wm')), 'Whatnot listings: no Record win (sales match from the CSV by SKU)');
   await shot(page, '4-listed-live');
   await page.click('#end'); await page.click('#ey'); await page.waitForSelector('text=Step 2 · Hours');
 
