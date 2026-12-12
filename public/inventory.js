@@ -329,6 +329,7 @@ async function lotView(el, id) {
         inp.title = bad[f] ? bad[f].join('\n') : conf[f] ? `Catalog has: ${conf[f].catalog}` : '';
         const catVal = p && f !== 'bin_code' ? cellShow(col, p[f]) : '';
         inp.placeholder = c.status === 'existing' && catVal !== '' ? String(catVal) : (f === 'bin_code' && c.status === 'new' && !req.has('bin') ? 'NOT_ASSIGNED' : '');
+        if (f === 'weight_oz' && !inp.placeholder && c.default_weight_oz != null) { inp.placeholder = `${Number(c.default_weight_oz)} (default)`; if (!inp.title) inp.title = 'Blank = the category default weight (Settings → Inventory)'; }
         if (f === 'bin_code') {
           const soldOut = c.status === 'existing' && p && p.on_hand === 0, lock = c.status === 'existing' && !soldOut;
           inp.disabled = lock;
