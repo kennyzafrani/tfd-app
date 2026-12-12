@@ -1,4 +1,4 @@
--- 0023 checks: receiving substitutions. "Not on invoice" rows, cost pending, blocked from shows until cost is entered. Synthetic data only.
+-- 0024 checks: receiving substitutions. "Not on invoice" rows, cost pending, blocked from shows until cost is entered. Synthetic data only.
 \set ON_ERROR_STOP on
 create or replace function pg_temp.ok(c boolean, m text) returns void language plpgsql as $$ begin if c is not true then raise exception 'FAILED: %', m; end if; end $$;
 create or replace function pg_temp.fails(sql text, m text, pattern text default '%') returns void language plpgsql as $$
@@ -100,4 +100,4 @@ select pg_temp.ok(not has_function_privilege('authenticated', 'tfd_cost_pending(
 set role authenticated; select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
 select pg_temp.fails(format('select tfd_lot_cost_set(%s, 100)', :l2), 'streamer can''t enter costs');
 reset role;
-select '0023 receiving substitutions PASSED';
+select '0024 receiving substitutions PASSED';

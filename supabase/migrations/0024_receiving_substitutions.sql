@@ -1,4 +1,4 @@
--- 0023: Receiving substitutions (Kenny, Dec 12 2026).
+-- 0024: Receiving substitutions (Kenny, Dec 12 2026).
 -- Wrong item received: the invoiced row gets Received 0 (short), and the item that actually came in is added as its own row
 -- ticked "Not on invoice". Its cost may be left blank = COST PENDING (never assume the invoiced row's price: the substitute may not be billed).
 -- Kenny's choice: a SKU with cost pending is BLOCKED from shows (scan, bundles, buyer's choice, Whatnot export) until its cost is entered.
@@ -29,7 +29,7 @@ begin
   value_cents := 0; taken := '[]';
   for l in select * from cost_layers where sku = p_sku and qty_remaining > 0 order by created_at, id for update loop
     exit when need = 0;
-    if l.unit_cost_cents is null then   -- never sell or remove a unit whose cost isn't known yet (0023)
+    if l.unit_cost_cents is null then   -- never sell or remove a unit whose cost isn't known yet (0024)
       raise exception 'SKU % has % unit(s) with cost pending (lot "%"). Enter that cost on the lot first', p_sku, l.qty_remaining,
         coalesce((select r.name from receipt_lines rl join receipts r on r.id = rl.receipt_id where rl.id = l.receipt_line_id), '?');
     end if;
