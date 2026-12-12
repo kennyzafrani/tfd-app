@@ -75,7 +75,7 @@ async function renderLedger() {
       <select id="ltag" class="inp"><option value="">All tags</option>${d.tags.map(t => `<option ${t === LED.tag ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
       <div class="grid stats" style="margin-top:12px">
         ${tile('Income', money(P.income_cents))}${tile('Expenses', money(P.expense_cents))}${tile('Profit (cash basis)', money(profit), 'income − expenses', profit < 0 ? 'var(--bad)' : '')}
-        ${tile('Owner money', `+${money(P.owner_in_cents)} / −${money(P.owner_out_cents)}`, 'put in / taken out, not profit')}
+        ${tile('Owner money (net)', money(Number(P.owner_in_cents) - Number(P.owner_out_cents)), `put in ${money(P.owner_in_cents)} · taken out ${money(P.owner_out_cents)} · not profit`)}
         ${tile('Transfers', money(P.transfer_cents), 'moved between accounts, not income')}
         ${tile('Refunds', money(P.refund_cents), `${P.refunds} return(s), tracking only`)}</div>
       ${Object.keys(P.by_category).length ? `<p class="small" style="margin-bottom:0"><span class="muted">By category:</span> ${Object.entries(P.by_category).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} <b>${money(v)}</b>`).join(' · ')}</p>` : ''}
