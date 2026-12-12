@@ -58,6 +58,16 @@ reset role;
 select pg_temp.ok((select count(*) from ledger_entries where return_id in (select id from returns where show_order_id = :h2)) = 0, 'no $0 refund line');
 set role authenticated;
 
+-- 7. Dashboard: returns come off Net profit (restock: refund − fee back − cost back on the shelf; defective $0 order: nothing)
+reset role; select (refund_cents - fee_back_cents - cost_cents) as rl from returns where show_order_id = :h1 \gset
+set role authenticated;
+select set_config('x.d', tfd_dashboard(jsonb_build_object('shows', jsonb_build_array(:s)))::text, false);
+select pg_temp.ok((current_setting('x.d')::jsonb->'totals'->>'refunds')::int = 2 and (current_setting('x.d')::jsonb->'totals'->>'returns_cost_cents')::int = :rl,
+  'dashboard counts the returns and their cost: ' || (current_setting('x.d')::jsonb->'totals')::text);
+select pg_temp.ok((current_setting('x.d')::jsonb->'totals'->>'net_profit_cents')::numeric = (current_setting('x.d')::jsonb->'totals'->>'item_profit_cents')::numeric
+  - (current_setting('x.d')::jsonb->'totals'->>'hourly_pay_cents')::numeric - (current_setting('x.d')::jsonb->'totals'->>'ad_spend_cents')::numeric
+  - (current_setting('x.d')::jsonb->'totals'->>'giveaway_cost_cents')::numeric - :rl, 'net profit takes the return off');
+
 -- 4. count correction (+units) follows "Extra units go to"
 select tfd_adjust(:'a', 'in', 2, 'count correction', null, true);
 select pg_temp.ok(pg_temp.cnt(:'a') = '5|4/1/0', 'adjust in → Whatnot (the extra-units setting): ' || pg_temp.cnt(:'a'));
