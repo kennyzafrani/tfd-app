@@ -72,7 +72,7 @@ that number only (never by time).
 0010–0012 matching/dashboard · 0013–0014 fulfillment · 0015 payroll · 0016 pack bulk / inventory value ·
 0017 lot column edit · 0018 platform stock · 0019 product names · 0020 net revenue · 0021 returns + ledger ·
 **0022 Whatnot launch** (Framedrop Bundles, Whatnot listings shows, export = Whatnot share) ·
-**0023 receiving substitutions** (branch `claude/project-thread-39173f`; SQL file given to Kenny Dec 12, not yet run).
+**0024 receiving substitutions** (branch `claude/project-thread-39173f`, runs after 0023 category weight; not yet run live).
 
 ## 4. How changes ship (follow exactly)
 
@@ -158,7 +158,7 @@ user. Full steps are in the Operator Manual. Summary:
    images come from the invoice or are looked up and uploaded by hand.
 
 ### Agreed rules not built yet
-- (Built in 0023, see below.) **Receiving substitutions:** wrong item received → invoiced line gets received 0
+- (Built in 0024.) **Receiving substitutions:** wrong item received → invoiced line gets received 0
   (short), added row ticked **Not on invoice** with cost blank = **cost pending** (never assume the invoiced
   line's price). Kenny decided (Dec 12): this is the ONLY exception to "cost is a must"; a cost-pending SKU is
   **blocked from shows** (scan/bundle/buyer's choice refused, left out of Whatnot export, no floor shown) and

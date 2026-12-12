@@ -94,6 +94,10 @@ select pg_temp.ok(tfd_cost_pending(:'s9'), 'whole SKU blocked while any unit has
 -- only a lot row may have no cost
 select pg_temp.fails(format('insert into cost_layers (sku, unit_cost_cents, qty_in, qty_remaining) values (%L, null, 1, 1)', :'s9'), 'guard', '%cost pending%');
 
+-- 0023's default weight survives this migration's rewrite of the lot check + confirm
+select pg_temp.ok(pg_get_functiondef('tfd_line_check(receipt_lines)'::regprocedure) like '%tfd_default_weight%'
+  and pg_get_functiondef('tfd_receipt_confirm(bigint)'::regprocedure) like '%tfd_default_weight%', 'category default weight still applied');
+
 -- permissions
 select pg_temp.ok(not has_function_privilege('anon', 'tfd_lot_cost_set(bigint, int, text)', 'execute'), 'anon can''t enter costs');
 select pg_temp.ok(not has_function_privilege('authenticated', 'tfd_cost_pending(text)', 'execute'), 'helper not callable from the website');

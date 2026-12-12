@@ -1,4 +1,4 @@
--- 0024: Receiving substitutions (Kenny, Dec 12 2026).
+-- 0024: Receiving substitutions (Kenny, Dec 12 2026). Runs AFTER 0023 (category weight): keeps its tfd_line_check / tfd_receipt_confirm changes.
 -- Wrong item received: the invoiced row gets Received 0 (short), and the item that actually came in is added as its own row
 -- ticked "Not on invoice". Its cost may be left blank = COST PENDING (never assume the invoiced row's price: the substitute may not be billed).
 -- Kenny's choice: a SKU with cost pending is BLOCKED from shows (scan, bundles, buyer's choice, Whatnot export) until its cost is entered.
@@ -55,7 +55,7 @@ begin
 end $$;
 create or replace function tfd_line_check(l receipt_lines) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare req text[] := tfd_req(); p products; up products; ip products; probs jsonb := '[]'; cands jsonb := '[]'; conflicts jsonb := '[]';
-  status text; idt text := tfd_full_ident(l.brand, l.model, l.color_code, l.lens_size); f text; lv text; pv text; dup text; twin int;
+  dw numeric := tfd_default_weight(l.category); status text; idt text := tfd_full_ident(l.brand, l.model, l.color_code, l.lens_size); f text; lv text; pv text; dup text; twin int;
   catfields text[] := array['brand','model','color_code','lens_size','upc','name','color_name','retail_cents','weight_oz','image_url','category','subcategory','specs'];
   reqmap jsonb := '{"brand":"brand","model":"model","color_code":"color_code","lens_size":"lens_size","upc":"upc","name":"name","color_name":"color_name",
     "retail":"retail_cents","weight":"weight_oz","image_url":"image_url","category":"category","subcategory":"subcategory","specs":"specs","bin":"bin_code"}';
@@ -102,7 +102,7 @@ begin
 
   if status = 'new' then
     for f in select x from jsonb_object_keys(reqmap) x loop
-      if f = any(req) and to_jsonb(l) ->> (reqmap->>f) is null then
+      if f = any(req) and to_jsonb(l) ->> (reqmap->>f) is null and not (f = 'weight' and dw is not null) then   -- blank weight is fine when the category has a default (0023)
         probs := probs || jsonb_build_object('f', reqmap->>f, 'm', (labels->>f) || ' is required');
       end if;
     end loop;
@@ -142,7 +142,8 @@ begin
   end if;
 
   return jsonb_build_object('status', status, 'twin_line', twin, 'product', case when p.sku is null then null else tfd_product_json(p) end,
-    'candidates', cands, 'conflicts', conflicts, 'problems', probs);
+    'candidates', cands, 'conflicts', conflicts, 'problems', probs,
+    'default_weight_oz', coalesce(dw, case when p.sku is not null then tfd_default_weight(p.category) end));
 end $$;
 create or replace function tfd_receipt_create(p_supplier text, p_invoice_no text, p_date date, p_lines jsonb default '[]', p_source_file text default null)
 returns bigint language plpgsql security definer set search_path = public as $$
@@ -219,11 +220,13 @@ begin
       bin_ := tfd_bin_id(coalesce(l.bin_code, 'NOT_ASSIGNED'), me.name);
       insert into products (sku, brand, model, color_code, lens_size, ident, name, color_name, retail_cents, weight_oz, image_url, category, subcategory, upc, specs, bin_id)
         values (sku_, l.brand, l.model, l.color_code, l.lens_size, tfd_full_ident(l.brand, l.model, l.color_code, l.lens_size),
-          l.name, l.color_name, l.retail_cents, l.weight_oz, l.image_url, l.category, l.subcategory, l.upc, l.specs, bin_);
+          l.name, l.color_name, l.retail_cents, coalesce(l.weight_oz, tfd_default_weight(l.category)), l.image_url, l.category, l.subcategory, l.upc, l.specs, bin_);
       created := created + 1;
     else
       raise exception 'Row % still needs Match or New', l.line_no;
     end if;
+    -- a SKU with no weight gets its category's default weight (a typed weight always wins) (0023)
+    update products set weight_oz = tfd_default_weight(category) where sku = sku_ and weight_oz is null and tfd_default_weight(category) is not null;
     update receipt_lines set result_sku = sku_ where id = l.id;
     if qty > 0 then
       insert into cost_layers (sku, receipt_line_id, unit_cost_cents, qty_in, qty_remaining) values (sku_, l.id, l.unit_cost_cents, qty, qty);
