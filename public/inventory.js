@@ -121,11 +121,11 @@ async function fillPhotoCells(root, r, reload) {
 // ================================================================ Lots
 // receiver fills the first 4, then Bin; the rest is filled from the invoice. Supplier, Invoice # and Date are entered once on the lot, not per row.
 const TEMPLATE_COLS = ['Brand', 'UPC', 'Model #', 'Received Qty', 'Bin', 'Unit Cost', 'Color Code', 'Color Name', 'Lens Size', 'Invoiced Qty',
-  'Retail Price', 'Weight (oz)', 'Category', 'Subcategory', 'Specs', 'Image URL'];   // the product name is made from brand, model, color and size
+  'Retail Price', 'Weight (oz)', 'Category', 'Subcategory', 'Specs', 'Image URL', 'Not on invoice'];   // Not on invoice: "yes" for a substitute / extra item (cost may stay blank)   // the product name is made from brand, model, color and size
 const COL_KEYS = { 'supplier': 'supplier', 'invoice #': 'invoice_no', 'invoice': 'invoice_no', 'date': 'date', 'brand': 'brand', 'model #': 'model', 'model': 'model',
   'color code': 'color_code', 'lens size': 'lens_size', 'upc': 'upc', 'product name': 'name', 'color name': 'color_name', 'invoiced qty': 'invoiced_qty', 'quantity': 'invoiced_qty',
   'received qty': 'received_qty', 'unit cost': 'unit_cost', 'retail price': 'retail', 'weight (oz)': 'weight_oz', 'weight': 'weight_oz', 'category': 'category',
-  'subcategory': 'subcategory', 'specs': 'specs', 'image url': 'image_url', 'bin': 'bin_code' };
+  'subcategory': 'subcategory', 'specs': 'specs', 'image url': 'image_url', 'bin': 'bin_code', 'not on invoice': 'not_on_invoice' };
 function templateToLines(rows) {
   if (!rows.length) throw new Error('The file is empty');
   const map = rows[0].map(h => COL_KEYS[h.trim().toLowerCase()]);
@@ -141,7 +141,8 @@ function templateToLines(rows) {
     try {
       lines.push({ brand: o.brand, model: o.model, color_code: o.color_code, lens_size: o.lens_size, upc: o.upc, name: o.name, color_name: o.color_name,
         invoiced_qty: intIn(o.invoiced_qty, 'Invoiced qty'), received_qty: intIn(o.received_qty, 'Received qty'), unit_cost_cents: dollarsIn(o.unit_cost),
-        retail_cents: dollarsIn(o.retail), weight_oz: numIn(o.weight_oz, 'Weight'), category: o.category, subcategory: o.subcategory, specs: o.specs, image_url: o.image_url, bin_code: o.bin_code });
+        retail_cents: dollarsIn(o.retail), weight_oz: numIn(o.weight_oz, 'Weight'), category: o.category, subcategory: o.subcategory, specs: o.specs, image_url: o.image_url, bin_code: o.bin_code,
+        not_on_invoice: /^(y|yes|x|true|1)$/i.test(o.not_on_invoice || '') });
     } catch (e) { throw new Error('Row ' + (i + 2) + ': ' + e.message); }
   });
   return { meta, lines };
@@ -175,7 +176,7 @@ async function invLots(el) {
     $('#ltbl').innerHTML = `<tr><th><input type="checkbox" id="lall"></th><th>Lot name</th><th>Supplier</th><th>Invoice</th><th>Date</th><th>SKUs</th><th>Units</th><th>Cost</th><th>Photos</th><th>Status</th></tr>
       ${rows.map(r => `<tr data-r="${r.id}" class="click"><td data-cb><input type="checkbox" data-ls="${r.id}" ${lsel.has(r.id) ? 'checked' : ''} ${r.status === 'undone' ? 'disabled' : ''}></td><td><b>${esc(r.name)}</b></td><td>${esc(r.supplier || '—')}</td><td>${esc(r.invoice_no || '—')}</td><td style="white-space:nowrap">${esc(r.received_date)}</td>
         <td>${r.skus}</td><td>${r.units}</td><td class="mono">${money(r.cost_cents)}</td><td>${r.photos || ''}</td>
-        <td>${r.status === 'draft' ? '<span class="tag">Draft</span>' : r.status === 'undone' ? '<span class="tag off">Undone</span>' : 'Confirmed'}${r.discrepancies ? ` <span class="tag off">${r.discrepancies} count diff</span>` : ''}</td></tr>`).join('')
+        <td>${r.status === 'draft' ? '<span class="tag">Draft</span>' : r.status === 'undone' ? '<span class="tag off">Undone</span>' : 'Confirmed'}${r.discrepancies ? ` <span class="tag off">${r.discrepancies} count diff</span>` : ''}${r.not_on_invoice ? ` <span class="tag off">${r.not_on_invoice} not on invoice</span>` : ''}${r.cost_pending ? ` <span class="tag off" style="color:var(--bad)">${r.cost_pending} cost pending</span>` : ''}</td></tr>`).join('')
         || `<tr><td colspan="10" class="muted">${rs.length ? 'No lots match.' : 'No lots yet. Click New lot.'}</td></tr>`}`;
     el.querySelectorAll('[data-r]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-cb]')) return; location.hash = '#inventory/lots/' + tr.dataset.r; });
     const upd = () => { $('#ldel').disabled = !lsel.size; $('#ldel').textContent = lsel.size ? `Delete selected (${lsel.size})` : 'Delete selected'; };
@@ -214,13 +215,14 @@ async function invLots(el) {
 const LOT_COLS = [
   ['brand', 'Brand', 'combo', 'brand', 130], ['upc', 'UPC', 'text', 'upc', 140], ['model', 'Model #', 'combo', 'model', 120], ['received_qty', 'Received', 'int', 'received_qty', 80],
   ['bin_code', 'Bin', 'combo', 'bin', 120], ['unit_cost_cents', 'Unit cost $', 'money', 'cost', 95], ['color_code', 'Color code', 'combo', 'color_code', 100],
-  ['color_name', 'Color name', 'combo', 'color_name', 130], ['lens_size', 'Lens size', 'combo', 'lens_size', 80], ['invoiced_qty', 'Invoiced', 'int', 'invoiced_qty', 80],
+  ['color_name', 'Color name', 'combo', 'color_name', 130], ['lens_size', 'Lens size', 'combo', 'lens_size', 80], ['invoiced_qty', 'Invoiced', 'int', 'invoiced_qty', 80], ['not_on_invoice', 'Not on invoice', 'bool', 'not_on_invoice', 70],
   ['retail_cents', 'Retail $', 'money', 'retail', 95], ['weight_oz', 'Weight oz', 'num', 'weight', 85], ['category', 'Category', 'combo', 'category', 160],
   ['subcategory', 'Subcategory', 'combo', 'subcategory', 130], ['specs', 'Specs', 'combo', 'specs', 150], ['image_url', 'Listing image URL', 'text', 'image_url', 190],
   ['name', 'Product name (auto)', 'auto', 'name', 260]];
 const comboKey = k => k === 'bin_code' ? 'bin' : k;
 const cellShow = (c, v) => c[2] === 'money' ? dl(v) : (v ?? '');
 function cellRead(c, raw) {
+  if (c[2] === 'bool') return !!raw;
   if (c[2] === 'money') return dollarsIn(raw);
   if (c[2] === 'int') return intIn(raw, c[1]);
   if (c[2] === 'num') return numIn(raw, c[1]);
@@ -240,6 +242,21 @@ function lotDeleteModal(lots, done) {
     <label class="f">Reason<input id="lr" class="inp" placeholder="e.g. duplicate upload"></label><div class="err" id="le"></div>
     <div class="actions"><button class="btn danger" id="ly">Delete</button></div>`);
   m.querySelector('#ly').onclick = async () => { try { const x = await rpc('tfd_lot_delete', { p_ids: lots.map(l => l.id), p_reason: m.querySelector('#lr').value }); m.remove(); toast(`Deleted ${x.deleted} lot(s)`); done(); } catch (e) { m.querySelector('#le').textContent = e.message; } };
+}
+
+// enter the cost of a "not on invoice" row after the lot is confirmed (unblocks the SKU for shows)
+function lotCostModal(l, done) {
+  const m = modal(`<h2>Enter cost: row ${l.line_no}, SKU ${esc(l.result_sku)}</h2>
+    <p>${esc(l.name || [l.brand, l.model].filter(Boolean).join(' '))} · ${l.received_qty} unit(s), not on the invoice.</p>
+    <div class="grid"><label class="f">Unit cost $<input id="kc" class="inp" inputmode="decimal" placeholder="e.g. 42.00 (0 if not billed)"></label>
+      <label class="f">Note<input id="kr" class="inp" placeholder="e.g. billed on credit memo 1182"></label></div>
+    <p class="muted small">Sets the cost for these units (FIFO) and lets the SKU be used in shows again.</p>
+    <div class="err" id="ke"></div><div class="actions"><button class="btn primary" id="ky">Save cost</button></div>`);
+  m.querySelector('#ky').onclick = async () => {
+    try { const raw = m.querySelector('#kc').value.trim(); const c = raw === '' ? null : dollarsIn(raw); if (c == null) throw new Error('Enter a dollar amount (0 if not billed)');
+      await rpc('tfd_lot_cost_set', { p_line_id: l.id, p_cost_cents: c, p_reason: m.querySelector('#kr').value }); m.remove(); toast('Cost saved'); done(); }
+    catch (e) { m.querySelector('#ke').textContent = e.message; }
+  };
 }
 
 async function lotView(el, id) {
@@ -271,10 +288,12 @@ async function lotView(el, id) {
     $('#labels').onclick = () => printLabels(r.lines.filter(l => l.result_sku).map(l => ({ sku: l.result_sku, name: l.name || `${l.brand || ''} ${l.model || ''}`, qty: l.received_qty })));
     $('#lgrid').innerHTML = `<tr><th class="stk0">#</th><th class="stk1">SKU</th>${LOT_COLS.map(c => `<th>${c[1]}</th>`).join('')}<th>Lot image</th></tr>
       ${r.lines.map(l => `<tr><td class="stk0">${l.line_no}</td><td class="stk1">${l.result_sku ? `<a href="#" data-sku="${l.result_sku}" class="mono"><b>${l.result_sku}</b></a>` : '<span class="muted small">no SKU (0 received)</span>'}
-        ${l.received_qty !== null && l.invoiced_qty !== null && l.received_qty !== l.invoiced_qty ? `<div class="small" style="color:var(--bad)">${l.received_qty < l.invoiced_qty ? 'Short' : 'Over'} by ${Math.abs(l.received_qty - l.invoiced_qty)}</div>` : ''}</td>
-        ${LOT_COLS.map(c => `<td class="ro">${esc(c[2] === 'money' ? (l[c[0]] === null ? '' : money(l[c[0]])) : (l[c[0]] ?? ''))}</td>`).join('')}<td data-phl="${l.id}"></td></tr>`).join('')}`;
+        ${l.not_on_invoice ? '<div class="small" style="color:var(--warn)">Not on invoice</div>' : l.received_qty !== null && l.invoiced_qty !== null && l.received_qty !== l.invoiced_qty ? `<div class="small" style="color:var(--bad)">${l.received_qty < l.invoiced_qty ? 'Short' : 'Over'} by ${Math.abs(l.received_qty - l.invoiced_qty)}</div>` : ''}
+        ${l.cost_pending && l.result_sku ? `<div class="small" style="color:var(--bad)">Cost pending · not in shows</div>${S.state.me.role === 'admin' ? `<button class="btn sm primary" data-cost="${l.id}">Enter cost</button>` : ''}` : ''}</td>
+        ${LOT_COLS.map(c => `<td class="ro">${esc(c[2] === 'bool' ? (l[c[0]] ? 'Yes' : '') : c[2] === 'money' ? (l[c[0]] === null ? (c[0] === 'unit_cost_cents' && l.cost_pending ? 'pending' : '') : money(l[c[0]])) : (l[c[0]] ?? ''))}</td>`).join('')}<td data-phl="${l.id}"></td></tr>`).join('')}`;
     fillPhotoCells($('#lgrid'), r, reload);
     el.querySelectorAll('[data-sku]').forEach(a => a.onclick = e => { e.preventDefault(); skuDrawer(a.dataset.sku, reload); });
+    el.querySelectorAll('[data-cost]').forEach(b => b.onclick = () => lotCostModal(r.lines.find(l => l.id === Number(b.dataset.cost)), reload));
     const units = r.lines.reduce((a, l) => a + (l.result_sku ? (l.received_qty ?? l.invoiced_qty ?? 0) : 0), 0);
     if ($('#unc')) $('#unc').onclick = () => {
       const m = modal(`<h2>Unconfirm this lot?</h2><p><b>${units}</b> unit(s) from "${esc(r.name)}" come back out of stock and the lot goes back to a draft you can edit and confirm again.</p>
@@ -299,7 +318,7 @@ async function lotView(el, id) {
 
   $('#lgrid').innerHTML = `<tr><th class="stk0">#</th><th class="stk1">Match</th>${LOT_COLS.map(c => `<th>${c[1]}${req.has(c[3]) ? ' <span class="req">*</span>' : ''}</th>`).join('')}<th>Lot image${req.has('lot_photo') ? ' <span class="req">*</span>' : ''}</th><th></th></tr>
     ${lines.map(l => `<tr data-lid="${l.id}"><td class="stk0">${l.line_no}</td><td class="stk1 mcell"></td>
-      ${LOT_COLS.map(c => `<td><input class="cell" style="width:${c[4]}px" data-f="${c[0]}" ${c[2] === 'auto' ? 'readonly tabindex="-1" title="Made from brand, model, color and size. Change those to change the name."' : ''} ${c[2] === 'combo' ? `data-combo="${comboKey(c[0])}" autocomplete="off"` : ''}
+      ${LOT_COLS.map(c => c[2] === 'bool' ? `<td style="text-align:center"><input type="checkbox" class="cell" data-f="${c[0]}" ${l[c[0]] ? 'checked' : ''} title="Tick for an item that came in but isn't on the invoice (wrong item / extra). Its cost can stay blank: cost pending, blocked from shows until entered."></td>` : `<td><input class="cell" style="width:${c[4]}px" data-f="${c[0]}" ${c[2] === 'auto' ? 'readonly tabindex="-1" title="Made from brand, model, color and size. Change those to change the name."' : ''} ${c[2] === 'combo' ? `data-combo="${comboKey(c[0])}" autocomplete="off"` : ''}
         ${['int', 'num', 'money'].includes(c[2]) ? 'inputmode="decimal"' : ''} value="${esc(cellShow(c, l[c[0]]))}"></td>`).join('')}
       <td data-phl="${l.id}"></td><td><button class="btn sm danger" data-delrow="${l.id}" title="Delete row">×</button></td></tr>`).join('')}`;
   fillPhotoCells($('#lgrid'), r, reload);
@@ -325,10 +344,12 @@ async function lotView(el, id) {
       tr.querySelectorAll('.cell').forEach(inp => {
         const f = inp.dataset.f, col = LOT_COLS.find(x => x[0] === f);
         if (col[2] === 'auto') { inp.value = l.name || ''; inp.placeholder = p && p.name ? p.name : 'fills in from brand, model, color, size'; return; }
+        if (col[2] === 'bool') { inp.checked = !!l[f]; inp.classList.toggle('bad', !!bad[f]); return; }
         inp.classList.toggle('bad', !!bad[f]); inp.classList.toggle('warn', !bad[f] && !!conf[f]);
         inp.title = bad[f] ? bad[f].join('\n') : conf[f] ? `Catalog has: ${conf[f].catalog}` : '';
         const catVal = p && f !== 'bin_code' ? cellShow(col, p[f]) : '';
         inp.placeholder = c.status === 'existing' && catVal !== '' ? String(catVal) : (f === 'bin_code' && c.status === 'new' && !req.has('bin') ? 'NOT_ASSIGNED' : '');
+        if (f === 'unit_cost_cents' && l.not_on_invoice) { inp.placeholder = 'pending'; if (!bad[f]) inp.title = 'Leave blank if you don\'t know the cost yet: the SKU is blocked from shows until you enter it'; }
         if (f === 'bin_code') {
           const soldOut = c.status === 'existing' && p && p.on_hand === 0, lock = c.status === 'existing' && !soldOut;
           inp.disabled = lock;
@@ -341,8 +362,10 @@ async function lotView(el, id) {
         ${c.conflicts.length ? `<div class="small" style="color:var(--warn)">Differs from catalog: ${c.conflicts.map(x => esc(x.field.replace(/_cents|_oz/, '').replace(/_/g, ' '))).join(', ')}</div>
           <label class="small"><input type="checkbox" data-act="updcat" ${l.update_catalog ? 'checked' : ''}> Update the catalog with this row</label>` : ''}`;
       else if (c.status === 'new') h = `<span class="tag claude">NEW SKU</span>${l.confirmed_new ? ' <a href="#" data-act="unnew" class="small">undo</a>' : ''}`;
+      else if (c.status === 'twin') h = `<span class="tag">Same SKU as row ${c.twin_line}</span>`;
       else h = c.candidates.map(x => `<div class="cand"><button class="btn sm primary" data-act="match" data-sku="${x.sku}">Match ${x.sku}</button> <span class="small"><b>${esc(x.reason)}</b>: ${candText(x)}</span></div>`).join('')
         + (c.status === 'suggest' ? '<button class="btn sm" data-act="new">It\'s a new SKU</button>' : '');
+      if (l.not_on_invoice) h += `<div class="small" style="color:var(--warn)">Not on invoice${l.unit_cost_cents === null ? ' · cost pending (blocked from shows)' : ''}</div>`;
       if (rowMsgs.length) h += `<div class="small" style="color:var(--bad)">${rowMsgs.map(esc).join('<br>')}</div>`;
       tr.querySelector('.mcell').innerHTML = h;
     });
@@ -359,7 +382,7 @@ async function lotView(el, id) {
   grid.addEventListener('change', e => {
     const inp = e.target; if (!inp.classList.contains('cell')) return;
     const l = lines.find(x => x.id === Number(inp.closest('tr').dataset.lid)), col = LOT_COLS.find(c => c[0] === inp.dataset.f);
-    let v; try { v = cellRead(col, inp.value); } catch (err) { inp.classList.add('bad'); inp.title = err.message; return toast(err.message, true); }
+    let v; try { v = cellRead(col, col[2] === 'bool' ? inp.checked : inp.value); } catch (err) { inp.classList.add('bad'); inp.title = err.message; return toast(err.message, true); }
     if (v === (l[col[0]] ?? null) || (col[2] === 'num' && Number(v) === Number(l[col[0]]) && v !== null)) return;
     save(l, { [col[0]]: v });
   });
@@ -377,7 +400,7 @@ async function lotView(el, id) {
   $('#addl').onclick = () => { chain = chain.then(() => rpc('tfd_receipt_line_save', { p_receipt_id: id, p_line_id: null, p_fields: {} })).then(reload).catch(err => toast(err.message, true)); };
   $('#coled').onclick = () => {
     const m = modal(`<h2>Edit a whole column</h2><p class="muted small">Sets the same value on every row of this lot. Leave the value empty to clear the column.</p>
-      <div class="grid"><label class="f">Column<select id="cf" class="inp">${LOT_COLS.filter(c => c[2] !== 'auto').map(c => `<option value="${c[0]}">${esc(c[1])}</option>`).join('')}</select></label>
+      <div class="grid"><label class="f">Column<select id="cf" class="inp">${LOT_COLS.filter(c => c[2] !== 'auto' && c[2] !== 'bool').map(c => `<option value="${c[0]}">${esc(c[1])}</option>`).join('')}</select></label>
         <label class="f">New value<input id="cv" class="inp"></label></div>
       <label class="row" style="gap:8px;margin-top:10px"><input type="checkbox" id="ce"> Only fill rows where this column is empty</label>
       <div class="err" id="cerr"></div><div class="actions"><button class="btn primary" id="cy">Apply to all rows</button></div>`);
@@ -402,9 +425,11 @@ async function lotView(el, id) {
     const newN = lines.filter(l => l.check.status === 'new' && (l.received_qty ?? l.invoiced_qty ?? 0) > 0).length;
     const short = lines.filter(l => l.received_qty !== null && l.invoiced_qty !== null && l.received_qty !== l.invoiced_qty);
     const unbinned = lines.filter(l => l.check.status === 'new' && !l.bin_code).length;
+    const pend = lines.filter(l => l.not_on_invoice && l.unit_cost_cents === null).reduce((a, l) => a + (l.received_qty ?? 0), 0);
     const m = modal(`<h2>Confirm count</h2><p>Adds <b>${units}</b> units (<b>${money(cost)}</b> at cost) to stock${newN ? ` and creates <b>${newN}</b> new SKU(s)` : ''}.</p>
       ${unbinned ? `<div class="note warn">${unbinned} new SKU(s) have no bin and will go to <b>NOT_ASSIGNED</b>.</div>` : ''}
       ${short.length ? `<div class="note warn">${short.length} row(s) differ from the invoice. They'll be flagged for a supplier claim.</div>` : ''}
+      ${pend ? `<div class="note warn"><b>${pend}</b> unit(s) not on the invoice have <b>cost pending</b>. Their SKU(s) can't be used in shows until you enter the cost on this lot.</div>` : ''}
       <div class="err" id="ce" style="white-space:pre-line"></div><div class="actions"><button class="btn primary" id="cy">Confirm count</button></div>`);
     m.querySelector('#cy').onclick = async () => {
       try { const res = await rpc('tfd_receipt_confirm', { p_id: id }); m.remove(); toast(`Added ${res.units} units · ${res.new_skus} new SKU(s)`); reload(); }
@@ -489,7 +514,7 @@ async function invStock(el) {
           <div><b>${esc(prodLabel(s))}</b><div class="muted small">${esc(prodSub(s))}${s.color_name ? ' · ' + esc(s.color_name) : ''}</div></div></div></td>
         <td class="small mono">${esc(s.upc || '')}</td><td>${s.bin === 'NOT_ASSIGNED' ? '<span class="tag off">NOT_ASSIGNED</span>' : esc(s.bin || '—')}</td><td>${s.on_hand}</td><td>${s.held}</td><td>${s.sold_not_packed}</td>
         <td>${s.available}${s.available > 0 && s.available <= s.low_stock_effective ? ' <span class="tag off">Low</span>' : ''}</td>
-        <td class="mono">${s.floor_tiktok === null ? '—' : money(s.floor_tiktok)}</td><td class="mono">${s.floor_whatnot === null ? '<span class="muted">not set</span>' : money(s.floor_whatnot)}</td>
+        ${s.cost_pending_units ? '<td colspan="2"><span class="tag off" title="Received but not on the invoice. Enter the cost on its lot to use it in shows">Cost pending</span></td>' : `<td class="mono">${s.floor_tiktok === null ? '—' : money(s.floor_tiktok)}</td><td class="mono">${s.floor_whatnot === null ? '<span class="muted">not set</span>' : money(s.floor_whatnot)}</td>`}
         <td class="mono">${money(s.value_cents)}</td><td class="small">${esc(s.last_received || '—')}</td><td>${s.sold_30}</td></tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">Nothing matches.</td></tr>`}`;
     el.querySelectorAll('[data-sort]').forEach(th => th.onclick = () => { if (q.sort === th.dataset.sort) q.dir *= -1; else { q.sort = th.dataset.sort; q.dir = 1; } draw(); });
     el.querySelectorAll('[data-sku]').forEach(tr => tr.onclick = () => skuDrawer(tr.dataset.sku, () => invStock(el)));
@@ -779,7 +804,7 @@ async function lotReport(id) {
   const slide = (x, i) => `<section class="slide"><div class="img">${x.image_url ? `<img src="${esc(x.image_url)}" alt="">` : '<div class="noimg">No image</div>'}</div>
     <div class="info"><div class="count">${i + 1} / ${d.items.length}</div><div class="brand">${esc(x.brand || '')}</div><h2>${esc(x.name || x.model || '')}</h2>
       <div class="sub">${[x.model, x.color_name || x.color_code, x.lens_size ? x.lens_size + 'mm' : ''].filter(Boolean).map(esc).join(' · ')}</div>
-      <div class="nums"><div class="floor"><span>FLOOR${wn ? ' · TikTok' : ''}</span><b>${usd(x.floor_tiktok)}</b></div>${wn ? `<div class="floor"><span>FLOOR · Whatnot</span><b>${usd(x.floor_whatnot)}</b></div>` : ''}
+      <div class="nums">${x.cost_pending ? '<div class="floor"><span>NOT IN SHOWS YET</span><b>Floor coming soon</b></div>' : `<div class="floor"><span>FLOOR${wn ? ' · TikTok' : ''}</span><b>${usd(x.floor_tiktok)}</b></div>${wn ? `<div class="floor"><span>FLOOR · Whatnot</span><b>${usd(x.floor_whatnot)}</b></div>` : ''}`}
         <div><span>MSRP</span><b>${x.retail_cents ? usd(x.retail_cents) : '—'}</b></div></div>
       <div class="foot">SKU ${x.sku} · ${x.received} came in</div></div></section>`;
   w.document.open();
