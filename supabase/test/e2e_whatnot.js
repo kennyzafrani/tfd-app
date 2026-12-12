@@ -54,7 +54,7 @@ const utcWN = d => d.toISOString().replace('T', ' ').slice(0, 23);
   await page.click('#bd'); await page.waitForSelector('#bbar .note');
   ok((await page.textContent('#bd')) === 'Close bundle #1', 'bundle #1 open');
   await scan(RB); await scan(GU);
-  ok((await page.textContent('#bbar')).includes('2 frame'), 'banner counts 2 frames');
+  ok((await page.textContent('#bbar')).includes('2 frame') && /bundle floor \$\d+/.test(await page.textContent('#bbar')), 'banner: 2 frames + combined bundle floor: ' + await page.textContent('#bbar'));
   ok((await page.textContent('#pl')).includes('Bundle #1 · 2') && (await page.textContent('#pl')).includes('Bundle #1 · 1'), 'pull list shows bundle frames');
   await shot(page, 'w1-bundle-open');
   // a third scan, then Undo
@@ -87,8 +87,11 @@ const utcWN = d => d.toISOString().replace('T', ' ').slice(0, 23);
   ok(/Matched\s*3/.test(st) && /Need a match\s*0/.test(st), 'bundle line = 2 frames + 1 listing by SKU = 3 matched: ' + st.replace(/\s+/g, ' '));
   await page.click('#otab button[data-v="matched"]'); await page.waitForTimeout(300);
   const tab = await page.textContent('#imp');
-  ok(tab.includes('Bundle #1 · frame 1') && tab.includes('Bundle #1 · frame 2'), 'review labels the bundle frames');
-  ok(tab.includes('$30.00') && tab.includes('$60.00'), 'bundle $90 split by MSRP: $30 + $60');
+  const brow = await page.locator('#olist tr', { hasText: 'Framedrop Bundle #1 ·' }).textContent();
+  ok(await page.locator('#olist tr', { hasText: 'Framedrop Bundle #1 ·' }).count() === 1, 'bundle shows as ONE row');
+  ok(brow.includes('2 frames') && brow.includes('$90.00') && brow.includes('$100.00'), 'bundle row: sold $90, combined cost $100: ' + brow.replace(/\s+/g, ' '));
+  ok(brow.includes('below floor'), 'bundle below its combined floor is flagged');
+  ok((await page.textContent('#otab')).includes('Below floor (1)'), 'below floor counts the bundle once');
   await shot(page, 'w3-review');
   // hours + finalize
   const dd = (await page.inputValue('#sst')).slice(0, 10), stt = dd + 'T10:00', en = dd + 'T12:00';

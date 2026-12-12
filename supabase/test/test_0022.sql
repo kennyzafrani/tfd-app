@@ -54,19 +54,26 @@ select tfd_show_import(:s, 'wn.csv', null, jsonb_build_array(
   jsonb_build_object('line',4,'order_id','WB7','product_name','Framedrop Bundle #7','pull_no',7,'sale_cents',6000,'tracking','TB7','package_key','TB7')));
 reset role;
 select pg_temp.ok((select count(*) from show_orders where show_id = :s and order_id = 'WB1' and state = 'matched') = 3, 'bundle #1 → 3 order lines');
-select pg_temp.ok((select array_agg(sale_cents order by bundle_part) from show_orders where show_id = :s and order_id = 'WB1') = array[2250, 4500, 2250], 'sale $90 split by MSRP 100/200/100: ' || (select array_agg(sale_cents order by bundle_part)::text from show_orders where show_id = :s and order_id = 'WB1'));
+select pg_temp.ok((select array_agg(sale_cents order by bundle_part) from show_orders where show_id = :s and order_id = 'WB1') = array[2769, 4154, 2077], 'sale $90 split by cost 40/60/30: ' || (select array_agg(sale_cents order by bundle_part)::text from show_orders where show_id = :s and order_id = 'WB1'));
 select pg_temp.ok((select state = 'matched' and match_how = 'auto' from show_orders where order_id = 'WL1'), 'listing sold by SKU matched automatically');
 select pg_temp.ok((select problem from show_orders where order_id = 'WB7') = 'no_bundle', 'unknown bundle flagged');
 select pg_temp.ok((select status from pulls where show_id = :s and kind = 'bundle' and bundle_no = 2 and status <> 'void') = 'released', 'failed bundle: its frame goes back to stock');
 select id as wb1b from show_orders where order_id = 'WB1' and bundle_part = 2 \gset
 select id as wb7 from show_orders where order_id = 'WB7' \gset
 set role authenticated;
+select set_config('x.rv', tfd_show_review(:s)::text, false);
+reset role;
+select pg_temp.ok((select count(*) from jsonb_array_elements(current_setting('x.rv')::jsonb->'orders') x where x->>'order_id' = 'WB1' and (x->>'below_floor')::boolean
+    and (x->>'bundle_sale_cents')::int = 9000 and (x->>'bundle_floor_cents')::int = (select sum(floor_cents) from pulls where show_id = :s and kind = 'bundle' and bundle_no = 1 and status = 'held')) = 3,
+  'bundle checked as one sale ($90) against its combined floor');
+select pg_temp.ok((current_setting('x.rv')::jsonb->'totals'->>'below_floor')::int = 1, 'below-floor bundle counted once: ' || (current_setting('x.rv')::jsonb->'totals'->>'below_floor'));
+set role authenticated;
 select pg_temp.fails(format('select tfd_order_resolve(%s, ''unmatch'')', :wb1b), 'bundle lines can''t be fixed one by one', '%Framedrop Bundle%');
 select tfd_order_resolve(:wb7, 'ignore', null, null, 'test');
 select tfd_show_hours_save(:s, now() - interval '1 hour', now() + interval '1 minute', '[]');
 select tfd_show_finalize(:s);
 reset role;
-select pg_temp.ok((select array_agg(fee_cents order by bundle_part) from show_orders where order_id = 'WB1') = array[round(2250 * 0.049 + 30)::int, round(4500 * 0.049)::int, round(2250 * 0.049)::int], 'fixed $0.30 fee once per bundle: ' || (select array_agg(fee_cents order by bundle_part)::text from show_orders where order_id = 'WB1'));
+select pg_temp.ok((select array_agg(fee_cents order by bundle_part) from show_orders where order_id = 'WB1') = array[round(2769 * 0.049 + 30)::int, round(4154 * 0.049)::int, round(2077 * 0.049)::int], 'fixed $0.30 fee once per bundle: ' || (select array_agg(fee_cents order by bundle_part)::text from show_orders where order_id = 'WB1'));
 select pg_temp.ok((select sum(cost_cents) from show_orders where order_id = 'WB1') = 4000 + 6000 + 3000, 'bundle cost = its frames'' costs');
 select pg_temp.ok((select count(*) from packages where show_id = :s) = 1, 'bundle + listing on one tracking = 1 package');
 select pg_temp.ok((select count(*) from show_orders o join packages p on p.id = o.package_id where p.show_id = :s) = 4, 'package holds 4 frames');

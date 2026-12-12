@@ -159,6 +159,11 @@ async function showReview(s) {
           ${o.problem === 'no_bundle' ? `<div class="muted small" style="margin-top:4px">The bundle's frames were never scanned. Easiest: reopen the show, scan the bundle (numbers must line up), then import again. Use SKU only adds one frame.</div>` : ''}</td>
         <td><button class="btn sm danger" data-ig="${o.id}">Delete</button></td></tr>`;
     }
+    if ((mode === 'matched' || mode === 'floor' || mode === 'near') && o.bundle_row) return `<tr class="${o.below_floor ? 'warnrow' : ''}">${head}<td><b>Framedrop Bundle #${o.bundle_no}</b> · ${o.frames.length} frames
+        <div class="small">${o.frames.map(f => `<span class="mono">${f.sku}</span> ${esc(f.product || '')}`).join('<br>')}</div></td>
+      <td class="small">${o.ship_cents != null ? money(o.ship_cents) : '—'}</td><td class="small">${money(o.fee_cents)}</td><td class="small">${money(o.commission_cents)}</td><td class="small">${money(o.cost_cents)}</td>
+      <td><b style="${o.below_floor ? 'color:var(--bad)' : ''}">${money(o.profit_cents)}</b>${o.below_floor ? ` <span class="tag off">below floor ${money(o.floor_cents)}</span>` : o.near_floor ? ` <span class="tag">near floor ${money(o.floor_cents)}</span>` : ''}</td>
+      <td class="muted small">${done ? '' : 'To change, remove the CSV'}</td></tr>`;
     if (mode === 'matched' || mode === 'floor' || mode === 'near') return `<tr class="${o.below_floor ? 'warnrow' : ''}">${head}<td>${pullTxt(o)} <span class="mono small">${o.sku}</span><div class="small">${esc(o.product || '')}${o.kind === 'giveaway' ? ' <span class="tag claude">Giveaway</span>' : ''}${o.how === 'manual' ? ' <span class="tag">by hand</span>' : ''}</div></td>
       <td class="small">${o.ship_cents != null ? money(o.ship_cents) : '—'}</td><td class="small">${money(o.fee_cents)}</td><td class="small">${money(o.commission_cents)}</td><td class="small">${money(o.cost_cents)}</td>
       <td><b style="${o.below_floor ? 'color:var(--bad)' : ''}">${money(o.profit_cents)}</b>${o.below_floor ? ` <span class="tag off">below floor ${money(o.floor_cents)}</span>` : o.near_floor ? ` <span class="tag">near floor ${money(o.floor_cents)}</span>` : ''}</td>
@@ -166,12 +171,27 @@ async function showReview(s) {
     return `<tr>${head}<td class="small">${o.state === 'failed' ? esc(o.status) : (PROBLEM[o.problem] || '') + (o.note ? ': ' + esc(o.note) : '')}</td><td class="small">${o.placed_at ? when(o.placed_at) : ''}</td>
       <td>${o.state === 'ignored' && !done ? `<button class="btn sm" data-in="${o.id}">Include</button>` : ''}</td></tr>`;
   };
+  const sumOrNull = (rows, k) => rows.some(x => x[k] == null) ? null : rows.reduce((a, x) => a + x[k], 0);
+  const groupBundles = list => {
+    const out = [], seen = {};
+    list.forEach(o => {
+      if (o.how !== 'bundle' || o.bundle_no == null) return out.push(o);
+      if (seen[o.bundle_no]) return;
+      const fr = os.filter(x => x.state === 'matched' && x.how === 'bundle' && x.bundle_no === o.bundle_no).sort((a, b) => (a.bundle_part || 0) - (b.bundle_part || 0));
+      seen[o.bundle_no] = { ...fr[0], bundle_row: true, frames: fr, sale_cents: o.bundle_sale_cents ?? sumOrNull(fr, 'sale_cents'), ship_cents: sumOrNull(fr, 'ship_cents'),
+        fee_cents: sumOrNull(fr, 'fee_cents'), commission_cents: sumOrNull(fr, 'commission_cents'), cost_cents: sumOrNull(fr, 'cost_cents'), profit_cents: sumOrNull(fr, 'profit_cents'),
+        floor_cents: o.bundle_floor_cents };
+      out.push(seen[o.bundle_no]);
+    });
+    return out;
+  };
   const drawList = () => {
     $('#otab').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === tab));
     const L = $('#olist');
     if (tab === 'released') { L.innerHTML = r.released.length ? `<p class="muted small">Scanned, but no paid order in the file: the sale didn't go through, so these units are available again.</p><table><tr><th>Pull</th><th>SKU</th><th>Product</th></tr>
       ${r.released.map(p => `<tr><td>${p.kind === 'win' ? 'Win #' : `P${p.part} #`}${p.pull_no}</td><td class="mono">${p.sku}</td><td>${esc(p.product || '')}</td></tr>`).join('')}</table>` : '<p class="muted">Every pull has an order.</p>'; return; }
-    const list = tab === 'attn' ? attn : tab === 'matched' ? os.filter(o => o.state === 'matched') : tab === 'floor' ? os.filter(o => o.below_floor) : tab === 'near' ? os.filter(o => o.near_floor) : os.filter(o => o.state === tab);
+    const list0 = tab === 'attn' ? attn : tab === 'matched' ? os.filter(o => o.state === 'matched') : tab === 'floor' ? os.filter(o => o.below_floor) : tab === 'near' ? os.filter(o => o.near_floor) : os.filter(o => o.state === tab);
+    const list = tab === 'matched' || tab === 'floor' || tab === 'near' ? groupBundles(list0) : list0;
     const hd = tab === 'attn' ? '<th>Order</th><th>Listing</th><th>Buyer</th><th>Price</th><th>Problem</th><th>Fix</th><th></th>'
       : tab === 'matched' || tab === 'floor' || tab === 'near' ? '<th>Order</th><th>Listing</th><th>Buyer</th><th>Price</th><th>Pull</th><th>Ship</th><th>Fee</th><th>Comm.</th><th>Cost</th><th>Profit</th><th></th>'
       : '<th>Order</th><th>Listing</th><th>Buyer</th><th>Price</th><th>Why</th><th>Placed</th><th></th>';

@@ -239,7 +239,7 @@ async function liveScreen(main, s) {
     $('#cv2').textContent = sv.counts.total + q.length;
     const ob = sv.open_bundle;
     if ($('#bd')) { $('#bd').textContent = ob ? `Close bundle #${ob}` : 'Start bundle'; $('#bd').classList.toggle('primary', !!ob); }
-    $('#bbar').innerHTML = ob ? `<div class="note warn big" style="margin-top:10px"><b>Framedrop Bundle #${ob} is open</b> · ${sv.counts.open_bundle_items || 0} frame(s). Every scan goes into this bundle until you click Close bundle.</div>` : '';
+    $('#bbar').innerHTML = ob ? `<div class="note warn big" style="margin-top:10px"><b>Framedrop Bundle #${ob} is open</b> · ${sv.counts.open_bundle_items || 0} frame(s)${sv.counts.open_bundle_floor ? ` · bundle floor <b>$${Math.round(sv.counts.open_bundle_floor / 100)}</b>` : ''}. Every scan goes into this bundle until you click Close bundle.</div>` : '';
     $('#scan').placeholder = ob ? `Scan the next frame for Bundle #${ob}` : listed ? (L.winMode ? 'Scan the item the buyer picked (records the win)' : 'Scan or type a SKU to look it up') : 'Scan or type a SKU, then Enter';
     if (!listed) {   // Run again = the last item pulled, if there's still one to run
       const lastQ = q[q.length - 1], lastP = sv.pulls.find(p => p.status !== 'void' && p.kind !== 'win' && p.kind !== 'bundle');

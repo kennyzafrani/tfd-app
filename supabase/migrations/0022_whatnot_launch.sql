@@ -1,5 +1,5 @@
 -- 0022: Whatnot launch. Framedrop Bundles (open a bundle on the live screen, scan the frames the winner picked, close it;
--- the show report's "Framedrop Bundle #N" is matched to app Bundle #N, one order line per frame with the sale split by MSRP),
+-- the show report's "Framedrop Bundle #N" is matched to app Bundle #N, one order line per frame with the sale divided by cost: the bundle is one sale against its combined cost and floor),
 -- Whatnot listings sell by SKU (an SKU sold with no recorded win is matched automatically), and Whatnot exports list
 -- only Whatnot's share of each SKU.
 
@@ -75,7 +75,7 @@ create trigger shows_bundle_autoclose before update of status on shows for each 
 
 -- ---------------------------------------------------------------- import: match a bundle order to its frames
 create or replace function tfd_match_bundle(p_order bigint) returns void language plpgsql security definer set search_path = public as $$
-declare o show_orders; s shows; pls pulls[]; pl pulls; tot_retail bigint; share int; left_ int; i int := 0; n int; nid bigint;
+declare o show_orders; s shows; pls pulls[]; pl pulls; tot_cost bigint; share int; left_ int; i int := 0; n int; nid bigint;
 begin
   select * into o from show_orders where id = p_order for update;
   select * into s from shows where id = o.show_id;
@@ -84,18 +84,19 @@ begin
   if n = 0 then update show_orders set state = 'needs_match', problem = 'no_bundle', bundle_no = o.pull_no where id = o.id; return; end if;
   if exists (select 1 from show_orders x where x.bundle_no = o.pull_no and x.show_id = s.id and x.state = 'matched' and x.id <> o.id) then
     update show_orders set state = 'needs_match', problem = 'duplicate', bundle_no = o.pull_no where id = o.id; return; end if;
-  select sum(coalesce(pr.retail_cents, 0)) into tot_retail from unnest(pls) p join products pr on pr.sku = p.sku;
+  -- the bundle is one sale; each frame's slice is in proportion to its cost, so every frame shows the bundle's margin
+  select sum(coalesce((tfd_fifo_costs(p.sku, 1))[1], 0)) into tot_cost from unnest(pls) p;
   left_ := o.sale_cents;
   foreach pl in array pls loop
     i := i + 1;
     share := case when i = n then left_
-                  when tot_retail > 0 then round(o.sale_cents * coalesce((select retail_cents from products where sku = pl.sku), 0)::numeric / tot_retail)::int
+                  when tot_cost > 0 then round(o.sale_cents * coalesce((tfd_fifo_costs(pl.sku, 1))[1], 0)::numeric / tot_cost)::int
                   else round(o.sale_cents::numeric / n)::int end;
     left_ := left_ - share;
     if pl.status = 'released' then update pulls set status = 'held', released_import = null, note = null where id = pl.id; end if;
     if i = 1 then
       update show_orders set state = 'matched', pull_id = pl.id, match_how = 'bundle', problem = null, ack = false, sale_cents = share, bundle_no = o.pull_no, bundle_part = 1,
-        note = 'Framedrop Bundle #' || o.pull_no || ': frame 1 of ' || n || ' (sale ' || to_char(o.sale_cents / 100.0, 'FM999999990.00') || ' split by MSRP)' where id = o.id;
+        note = 'Framedrop Bundle #' || o.pull_no || ': frame 1 of ' || n || ' (bundle sold for ' || to_char(o.sale_cents / 100.0, 'FM999999990.00') || ')' where id = o.id;
     else
       insert into show_orders (import_id, show_id, line_no, order_id, status, product_name, part, pull_no, file_sku, sale_cents, ship_cents, coupon_cents, placed_local, placed_at,
           tracking, package_key, buyer, ship_name, raw, state, pull_id, match_how, bundle_no, bundle_part, note)
@@ -285,7 +286,8 @@ begin
        'wins', (select count(*) from pulls where show_id = p_id and status = 'held' and kind = 'win'),
        'void', (select count(*) from pulls where show_id = p_id and status = 'void'),
        'bundles', (select count(distinct bundle_no) from pulls where show_id = p_id and status = 'held' and kind = 'bundle'),
-       'open_bundle_items', (select count(*) from pulls where show_id = p_id and status = 'held' and kind = 'bundle' and bundle_no = s.open_bundle)),
+       'open_bundle_items', (select count(*) from pulls where show_id = p_id and status = 'held' and kind = 'bundle' and bundle_no = s.open_bundle),
+       'open_bundle_floor', (select sum(floor_cents) from pulls where show_id = p_id and status = 'held' and kind = 'bundle' and bundle_no = s.open_bundle)),
     'pulls', (select coalesce(jsonb_agg(jsonb_build_object('id', pl.id, 'part', pl.part, 'pull_no', pl.pull_no, 'sku', pl.sku, 'kind', pl.kind, 'bundle_no', pl.bundle_no, 'status', pl.status,
         'at', pl.scanned_at, 'by', pl.scanned_by, 'outside_list', pl.outside_list, 'note', pl.note,
         'name', coalesce(pr.name, concat_ws(' ', pr.brand, pr.model)), 'brand', pr.brand, 'model', pr.model, 'color_code', pr.color_code, 'lens_size', pr.lens_size)
@@ -310,9 +312,14 @@ begin
     select o.id, case when fin then o.cost_cents
       else (tfd_fifo_costs(o.sku, (count(*) over (partition by o.sku))::int))[row_number() over (partition by o.sku order by o.pl_part, o.pl_no, o.id)] end cost
     from o where o.state = 'matched'),
+  b as (   -- bundle totals: one sale vs the frames' combined floor
+    select bundle_no, sum(sale_cents) bsale, sum(flr) bflr, bool_and(flr is not null) allf from o where state = 'matched' and match_how = 'bundle' group by bundle_no),
   m as (
     select o.*, e.cost, case when fin then o.commission_cents when o.fee is null then null else round(cbp * (o.sale_cents - o.fee) / 10000.0)::int end comm
-    from o left join est e on e.id = o.id)
+    from o left join est e on e.id = o.id),
+  m2 as (
+    select m.*, coalesce(b.bsale, m.sale_cents) csale, case when b.bundle_no is null then m.flr when b.allf then b.bflr end cflr, b.bundle_no is not null is_b
+    from m left join b on b.bundle_no = m.bundle_no and m.match_how = 'bundle')
   select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'line', m.line_no, 'order_id', m.order_id, 'status', m.status, 'state', m.state, 'problem', m.problem, 'ack', m.ack,
       'note', m.note, 'product_name', m.product_name, 'part', m.part, 'pull_no', m.pull_no, 'file_sku', m.file_sku, 'placed_at', m.placed_at, 'buyer', m.buyer,
       'tracking', m.tracking, 'package_key', m.package_key, 'sale_cents', m.sale_cents, 'ship_cents', m.ship_cents, 'coupon_cents', m.coupon_cents,
@@ -320,9 +327,10 @@ begin
       'fee_cents', case when m.state = 'matched' then m.fee end, 'commission_cents', case when m.state = 'matched' then m.comm end, 'cost_cents', m.cost,
       'profit_cents', case when m.state = 'matched' and m.fee is not null and m.cost is not null then m.sale_cents - m.fee - m.comm - m.cost end,
       'floor_cents', m.flr,
-      'below_floor', m.state = 'matched' and m.kind <> 'giveaway' and m.flr is not null and m.sale_cents < m.flr,
-      'near_floor', m.state = 'matched' and m.kind <> 'giveaway' and m.flr is not null and m.sale_cents >= m.flr and m.sale_cents < round(m.flr * (10000 + nb) / 10000.0))
-    order by m.line_no), '[]') into orders from m;
+      'below_floor', m.state = 'matched' and m.kind <> 'giveaway' and m.cflr is not null and m.csale < m.cflr,
+      'near_floor', m.state = 'matched' and m.kind <> 'giveaway' and m.cflr is not null and m.csale >= m.cflr and m.csale < round(m.cflr * (10000 + nb) / 10000.0),
+      'bundle_sale_cents', case when m.is_b then m.csale end, 'bundle_floor_cents', case when m.is_b then m.cflr end)
+    order by m.line_no), '[]') into orders from m2 m;
   tot := (select jsonb_build_object(
       'sales_cents', coalesce(sum((x->>'sale_cents')::int) filter (where x->>'state' = 'matched'), 0),
       'ship_cents', coalesce(sum((x->>'ship_cents')::int) filter (where x->>'state' = 'matched'), 0),
@@ -332,8 +340,8 @@ begin
       'giveaway_cost_cents', coalesce(sum((x->>'cost_cents')::int) filter (where x->>'state' = 'matched' and x->>'kind' = 'giveaway'), 0),
       'profit_cents', sum((x->>'profit_cents')::int) filter (where x->>'state' = 'matched'),
       'units', count(*) filter (where x->>'state' = 'matched'),
-      'below_floor', count(*) filter (where (x->>'below_floor')::boolean),
-      'near_floor', count(*) filter (where (x->>'near_floor')::boolean),
+      'below_floor', count(*) filter (where (x->>'below_floor')::boolean and coalesce((x->>'bundle_part')::int, 1) = 1),
+      'near_floor', count(*) filter (where (x->>'near_floor')::boolean and coalesce((x->>'bundle_part')::int, 1) = 1),
       'needs_match', count(*) filter (where x->>'state' = 'needs_match'),
       'unacked', count(*) filter (where x->>'state' = 'matched' and x->>'problem' = 'before_scan' and not (x->>'ack')::boolean),
       'ignored', count(*) filter (where x->>'state' = 'ignored'), 'failed', count(*) filter (where x->>'state' = 'failed'),
