@@ -317,6 +317,9 @@ async function liveScreen(main, s) {
       try { const r = await rpc('tfd_scan', { p_show: s.id, p_sku: sku, p_client_id: uuid(), p_kind: L.giveNext ? 'giveaway' : 'normal' }); return afterServerScan(r); }
       catch (e) { beep('bad'); return msg(esc(isNetErr(e) ? `SKU ${sku} isn't in this device's list and there's no connection to check it.` : e.message), 'bad'); }
     }
+    if ((L.avail[sku] || 0) <= 0 && navigator.onLine) {   // stock may have been added mid-show: check the server's count once
+      try { const c2 = await rpc('tfd_show_catalog', { p_id: s.id }); loadCat(c2); loadQ().forEach(q => { if (L.avail[q.sku] != null) L.avail[q.sku]--; L.used[q.sku] = (L.used[q.sku] || 0) + 1; }); } catch (e) { /* offline: use the local count */ }
+    }
     if ((L.avail[sku] || 0) <= 0) { beep('bad'); $('#card').innerHTML = cardHtml(c, { left: 0 }); return msg(`<b>${s.stock_mode === 'all' || (c.available_all ?? 0) <= (c.available ?? 0) ? 'Out of stock' : 'None left in the ' + platName(s.platform) + ' inventory'} — unable to run</b>`, 'bad big'); }
     if (L.caps && L.caps[sku] != null && (L.used[sku] || 0) >= L.caps[sku]) { beep('bad'); $('#card').innerHTML = cardHtml(c, { left: L.avail[sku] }); return msg(`<b>List limit reached (${L.caps[sku]} for this show) — unable to run</b>`, 'bad big'); }
     // live mapping: running the same item over and over is normal, so no "scanned twice?" check here

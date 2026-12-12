@@ -53,7 +53,16 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   ok(await page.isDisabled('#again'), 'Run again greyed out');
   // Platforms page while TikTok is live
   await page.goto(BASE + '/#inventory/platforms'); await page.waitForSelector('#ptbl tr[data-k]');
-  ok(await page.isDisabled('#pupd') && await page.isDisabled('#ptbl tr[data-k="100001"] .pt') && !(await page.isDisabled('#ptbl tr[data-k="100001"] .pw')), 'while TikTok is live: Update and TikTok counts locked, Whatnot still editable');
+  ok(!(await page.isDisabled('#pupd')) && !(await page.isDisabled('#ptbl tr[data-k="100001"] .pt')) && (await page.textContent('.note.warn')).includes('never move'), 'while TikTok is live: Update and counts stay usable (0027), with a note');
+  // move a unit from Whatnot onto live TikTok, then the live screen can run it
+  await page.fill('#ptbl tr[data-k="100001"] .pw', '0'); await page.fill('#ptbl tr[data-k="100001"] .pt', '6');
+  await page.click('#ptbl tr[data-k="100001"] .psv'); await page.waitForTimeout(600);
+  ok(await cnt('100001') === '0/6/0', 'moved Whatnot\'s unit onto live TikTok: ' + await cnt('100001'));
+  await page.fill('#ptbl tr[data-k="100001"] .pt', '4'); await page.click('#ptbl tr[data-k="100001"] .psv'); await page.waitForTimeout(600);
+  ok((await page.textContent('#toast')).includes('holding 5'), 'can\'t take live TikTok below the 5 it holds');
+  await page.goBack(); await page.waitForSelector('#scan');
+  await scan('100001'); await page.waitForFunction(() => document.querySelector('#sync').textContent === 'All saved');
+  ok((await page.textContent('#nxt')) === '#7', 'live screen picked up the added unit and ran it');
   ok(errs.length === 0, 'no page errors ' + errs.join(' | '));
   log('PLAT E2E PASSED'); await browser.close(); process.exit(0);
 })().catch(e => { log(e.message); process.exit(1); });
