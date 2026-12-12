@@ -67,12 +67,13 @@ that number only (never by time).
 - Product names are automatic: "Brand - Model (Color name, Size mm)" (0019).
 - Returns + Ledger (0021): `returns`, `ledger_entries` (in/out/track), `tfd_ledger`, `tfd_return_*`.
 
-### Migrations (all live through 0022)
+### Migrations (all live through 0024)
 0001 phase1 · 0002 inventory · 0003 lots · 0004–0006 · 0007 shows · 0008 show flow · 0009 show import ·
 0010–0012 matching/dashboard · 0013–0014 fulfillment · 0015 payroll · 0016 pack bulk / inventory value ·
 0017 lot column edit · 0018 platform stock · 0019 product names · 0020 net revenue · 0021 returns + ledger ·
 **0022 Whatnot launch** (Framedrop Bundles, Whatnot listings shows, export = Whatnot share) ·
-**0024 receiving substitutions** (branch `claude/project-thread-39173f`, runs after 0023 category weight; not yet run live).
+**0023 category weight** (`category_weights`; blank lot weight = category default; Settings → Inventory) ·
+**0024 receiving substitutions** (`receipt_lines.not_on_invoice`, cost pending = null layer cost, blocked from shows until `tfd_lot_cost_set`).
 
 ## 4. How changes ship (follow exactly)
 
@@ -106,7 +107,7 @@ Afterward reset sequences to `max(id)` (or 1 if empty) — Kenny wants clean ids
 - `bash supabase/test/run_db.sh` → fresh DB, every migration in order with its phase test, then a
   safe-update lint. Must print **ALL DATABASE TESTS PASSED**.
 - `bash supabase/test/run_e2e.sh` → Playwright browser tests against `test/fake_supabase.js` on :8899:
-  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot e2e_subst`. Must print **ALL BROWSER TESTS PASSED**.
+  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot e2e_weight e2e_subst`. Must print **ALL BROWSER TESTS PASSED**.
 - `headers.json` holds the real TikTok (63) and Whatnot (22) CSV header rows (headers only, no data).
 - Tests use synthetic data only. Beauty Benders sample files were format reference only — never use BB data.
 
@@ -168,7 +169,6 @@ user. Full steps are in the Operator Manual. Summary:
 - **Whatnot giveaway cards:** bought in the Whatnot app, live in Whatnot's giveaway inventory, never TFD stock.
   Each card given away = that show's marketing spend (like ad spend); no commission effect. Don't build the
   matching until Kenny sends a real show report containing one.
-- **Default weight per category** (e.g. sunglasses ~4 oz with case) so the receiver never types weight.
 - **Samples:** every SKU has a sample on set; the last unit (the sample) is sold; sold-out samples go to a
   sold-out box → packing room; new stock shelved alphabetically. **No showroom feature** (Kenny rejected it).
 - Later/maybe: speed test with a large fake dataset (indexes, pagination, date-range defaults); Supabase Pro;
