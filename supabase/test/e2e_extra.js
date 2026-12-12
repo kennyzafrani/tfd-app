@@ -63,6 +63,30 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   await page.selectOption('#uex', 'whatnot'); await page.click('#uy'); await page.waitForTimeout(900); await page.waitForSelector('#ptbl tr[data-k]');
   ok(await cnt('100001') === '3/2/0' && await cnt('100002') === '1/0/0' && await cnt('100003') === '2/1/0', 'Update 50/50, extras → Whatnot: ' + [await cnt('100001'), await cnt('100002'), await cnt('100003')].join(' '));
   ok((await page.evaluate(() => rpc('tfd_split_data'))).extra_to === 'tiktok', 'Update\'s choice didn\'t change the setting');
+  // 0030: brand rule Ferragamo → all TikTok, from the Platforms tab
+  await page.fill('#rnb', 'Ferragamo'); await page.fill('#rnw', '0'); await page.fill('#rnt', '100'); await page.click('#radd');
+  await page.waitForSelector('#rtbl tr[data-b="Ferragamo"]');
+  ok((await page.textContent('#rtbl')).includes('Ferragamo'), 'brand rule added');
+  // Update follows it (checkbox on by default)
+  await page.click('#pupd'); await page.waitForSelector('#urul'); ok(await page.isChecked('#urul'), 'Update offers to follow brand rules');
+  await page.click('#uy'); await page.waitForTimeout(900); await page.waitForSelector('#ptbl tr[data-k]');
+  ok(await cnt('100001') === '0/5/0' && await cnt('100003') === '1/2/0', 'Update followed the Ferragamo rule (Prada 50/50, extra to TikTok): ' + await cnt('100001') + ' ' + await cnt('100003'));
+  // a new lot "Send this lot to: All Whatnot" wins over the rule; another lot with no choice follows the rule
+  const [l3, l4] = await page.evaluate(async () => {
+    const mk = (inv, q) => rpc('tfd_receipt_create', { p_supplier: 'Good Supplier', p_invoice_no: inv, p_date: '2026-12-12', p_lines: [
+      { brand: 'Ferragamo', model: 'F1', upc: '8001', name: 'Ferragamo One', received_qty: q, invoiced_qty: q, unit_cost_cents: 9000, bin_code: 'Q-01' }], p_source_file: null });
+    const a = await mk('E-3', 2); await rpc('tfd_lot_match_all', { p_id: a }); const b = await mk('E-4', 3); await rpc('tfd_lot_match_all', { p_id: b }); return [a, b];
+  });
+  await page.goto(BASE + '/#inventory/lots/' + l3); await page.waitForSelector('#confirm');
+  await page.click('#confirm'); await page.waitForSelector('#csd');
+  ok((await page.textContent('#csd')).includes('brand rules apply'), 'confirm dialog mentions brand rules');
+  await page.selectOption('#csd', 'whatnot'); await page.click('#cy'); await page.waitForSelector('#cy', { state: 'detached' }); await page.waitForSelector('text=confirmed by'); await page.waitForTimeout(300);
+  await page.goto(BASE + '/#inventory/lots/' + l4); await page.waitForSelector('#confirm');
+  await page.click('#confirm'); await page.waitForSelector('#csd'); await page.click('#cy'); await page.waitForSelector('#cy', { state: 'detached' }); await page.waitForSelector('text=confirmed by'); await page.waitForTimeout(300);
+  await page.goto(BASE + '/#inventory/platforms'); await page.waitForSelector('#ptbl tr[data-k]');
+  ok(await cnt('100001') === '2/8/0', 'lot "All Whatnot" (+2 Whatnot), next lot follows the rule (+3 TikTok): ' + await cnt('100001'));
+  await page.click('#rtbl tr[data-b="Ferragamo"] .rdel'); await page.waitForTimeout(800); await page.waitForSelector('#rtbl');
+  ok(!(await page.textContent('#rtbl')).includes('Ferragamo'), 'rule removed');
   ok(errs.length === 0, 'no page errors ' + errs.join(' | '));
   log('EXTRA E2E PASSED'); await browser.close(); process.exit(0);
 })().catch(e => { log(e.message); process.exit(1); });

@@ -429,15 +429,25 @@ async function lotView(el, id) {
     const unbinned = lines.filter(l => l.check.status === 'new' && !l.bin_code).length;
     const pend = lines.filter(l => l.not_on_invoice && l.unit_cost_cents === null).reduce((a, l) => a + (l.received_qty ?? 0), 0);
     const st = (await rpc('tfd_settings')).settings, exDef = st.stock_extra?.extra_to || 'whatnot', sp = st.stock_split || { whatnot_pct: 50, tiktok_pct: 50 };
+    const nRules = (await rpc('tfd_split_rules')).length;
     const m = modal(`<h2>Confirm count</h2><p>Adds <b>${units}</b> units (<b>${money(cost)}</b> at cost) to stock${newN ? ` and creates <b>${newN}</b> new SKU(s)` : ''}.</p>
       ${unbinned ? `<div class="note warn">${unbinned} new SKU(s) have no bin and will go to <b>NOT_ASSIGNED</b>.</div>` : ''}
       ${(r.warnings || []).map(w => `<div class="note warn">${esc(w)}</div>`).join('')}
       ${short.length ? `<div class="note warn">${short.length} row(s) differ from the invoice. They'll be flagged for a supplier claim.</div>` : ''}
       ${pend ? `<div class="note warn"><b>${pend}</b> unit(s) not on the invoice have <b>cost pending</b>. Their SKU(s) can't be used in shows until you enter the cost on this lot.</div>` : ''}
-      <label class="f">Units that don't split evenly go to${extraSel('cex', r.extra_to || exDef)}<span class="muted small">Split is Whatnot ${sp.whatnot_pct}% / TikTok ${sp.tiktok_pct}%. Default from Settings → Inventory; this choice is for this lot only.</span></label>
+      <label class="f">Send this lot to<select id="csd" class="inp"><option value="split">Split by % (Whatnot ${sp.whatnot_pct}% / TikTok ${sp.tiktok_pct}%${nRules ? ', brand rules apply' : ''})</option>
+        <option value="whatnot">All Whatnot</option><option value="tiktok">All TikTok</option><option value="custom">Custom % for this lot</option></select></label>
+      <div class="row hidden" id="ccu"><label class="f">Whatnot<div class="affix"><input id="ccw" type="number" min="0" max="100" style="width:70px" value="${r.split_whatnot_pct ?? sp.whatnot_pct}"><span>%</span></div></label>
+        <label class="f">TikTok<div class="affix"><input id="cct" type="number" min="0" max="100" style="width:70px" value="${r.split_tiktok_pct ?? sp.tiktok_pct}"><span>%</span></div></label></div>
+      <label class="f">Units that don't split evenly go to${extraSel('cex', r.extra_to || exDef)}<span class="muted small">Default from Settings → Inventory; this choice is for this lot only.</span></label>
       <div class="err" id="ce" style="white-space:pre-line"></div><div class="actions"><button class="btn primary" id="cy">Confirm count</button></div>`);
+    const csd = m.querySelector('#csd'), cw = r.split_whatnot_pct, ct = r.split_tiktok_pct;
+    if (cw != null) csd.value = cw === 100 && ct === 0 ? 'whatnot' : cw === 0 && ct === 100 ? 'tiktok' : 'custom';
+    const csh = () => m.querySelector('#ccu').classList.toggle('hidden', csd.value !== 'custom'); csd.onchange = csh; csh();
     m.querySelector('#cy').onclick = async () => {
       try { const ex = m.querySelector('#cex').value; await rpc('tfd_lot_extra_set', { p_id: id, p_to: ex === exDef && !r.extra_to ? null : ex });
+        const sd = m.querySelector('#csd').value, pc = { split: [null, null], whatnot: [100, 0], tiktok: [0, 100], custom: [Number(m.querySelector('#ccw').value) || 0, Number(m.querySelector('#cct').value) || 0] }[sd];
+        await rpc('tfd_lot_split_set', { p_id: id, p_whatnot_pct: pc[0], p_tiktok_pct: pc[1] });
         const res = await rpc('tfd_receipt_confirm', { p_id: id }); m.remove(); toast(`Added ${res.units} units · ${res.new_skus} new SKU(s)`); reload(); }
       catch (e) { m.querySelector('#ce').textContent = e.message; }
     };
@@ -858,7 +868,7 @@ const liveRisk = warns => new Promise(res => {
   m.querySelector('#ry').onclick = () => { m.remove(); res(true); };
 });
 async function invPlatforms(el) {
-  const d = await rpc('tfd_split_data');
+  const [d, rules] = await Promise.all([rpc('tfd_split_data'), rpc('tfd_split_rules')]);
   if (!stillOn('inventory')) return;
   const pc = d.pct, anyLive = d.live.whatnot || d.live.tiktok;
   const tot = k => d.rows.reduce((a, r) => a + Number(r[k]), 0);
@@ -876,6 +886,16 @@ async function invPlatforms(el) {
         <div class="panel"><div class="muted small">Whatnot${liveTag('whatnot')}</div><b class="big">${num(tot('whatnot'), 0)}</b></div>
         <div class="panel"><div class="muted small">TikTok${liveTag('tiktok')}</div><b class="big">${num(tot('tiktok'), 0)}</b></div>
         <div class="panel"><div class="muted small">Unassigned</div><b class="big">${num(tot('unassigned'), 0)}</b><div class="muted small">${d.rows.filter(r => r.unassigned > 0).length} SKU(s)</div></div></div></div>
+    <div class="panel"><h2 style="margin-top:0">Brand rules</h2>
+      <p class="muted small">A brand can have its own split, e.g. Ferragamo all TikTok. New lots and Update follow these instead of the %s above (a lot's own "Send this lot to" choice wins over both). Stock already placed doesn't move until you press Update or move it.</p>
+      <table id="rtbl"><tr><th>Brand</th><th>Whatnot</th><th>TikTok</th><th>Unassigned</th><th>SKUs</th><th></th></tr>
+        ${rules.map(r => `<tr data-b="${esc(r.brand)}"><td><b>${esc(r.brand)}</b></td><td><div class="affix"><input class="inp rw" type="number" min="0" max="100" style="width:60px" value="${r.whatnot_pct}"><span>%</span></div></td>
+          <td><div class="affix"><input class="inp rt" type="number" min="0" max="100" style="width:60px" value="${r.tiktok_pct}"><span>%</span></div></td><td class="ru">${100 - r.whatnot_pct - r.tiktok_pct}%</td><td>${r.skus}</td>
+          <td><button class="btn sm primary rsv">Save</button> <button class="btn sm rdel">Remove</button></td></tr>`).join('')}
+        <tr><td><input id="rnb" class="inp" list="rbl" placeholder="Brand" style="width:160px"><datalist id="rbl">${[...new Set(d.rows.map(r => r.brand).filter(Boolean))].sort().map(b => `<option value="${esc(b)}">`).join('')}</datalist></td>
+          <td><div class="affix"><input id="rnw" class="inp" type="number" min="0" max="100" style="width:60px" value="0"><span>%</span></div></td>
+          <td><div class="affix"><input id="rnt" class="inp" type="number" min="0" max="100" style="width:60px" value="100"><span>%</span></div></td><td></td><td></td>
+          <td><button class="btn sm primary" id="radd">Add rule</button></td></tr></table></div>
     <div class="panel"><div class="head"><div class="row wrap"><input id="pq" class="inp" placeholder="Search SKU, name, brand, UPC" value="${esc(PLAT.q)}" style="width:240px">
         <select id="plot" class="inp"><option value="">All lots</option>${d.lots.map(l => `<option value="${l.id}" ${String(l.id) === PLAT.lot ? 'selected' : ''}>${esc(l.name || 'Lot ' + l.id)}</option>`).join('')}</select>
         <select id="psup" class="inp"><option value="">All suppliers</option>${[...new Set(d.lots.map(l => l.supplier).filter(Boolean))].sort().map(x => `<option ${x === PLAT.sup ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
@@ -924,6 +944,14 @@ async function invPlatforms(el) {
   $('#pq').oninput = () => { PLAT.q = $('#pq').value; draw(); };
   $('#ponly').onchange = () => { PLAT.only = $('#ponly').checked; draw(); };
   $('#plot').onchange = () => { PLAT.lot = $('#plot').value; draw(); };
+  const ruleSave = async (b, w, t) => { try { await rpc('tfd_split_rule_set', { p_brand: b, p_whatnot_pct: w, p_tiktok_pct: t, p_reason: null }); toast(w === null ? 'Rule removed' : 'Rule saved: ' + b); invPlatforms(el); } catch (e) { toast(e.message, true); } };
+  el.querySelectorAll('#rtbl tr[data-b]').forEach(tr => {
+    const w = tr.querySelector('.rw'), t = tr.querySelector('.rt');
+    const ch = () => { tr.querySelector('.ru').textContent = (100 - (Number(w.value) || 0) - (Number(t.value) || 0)) + '%'; }; w.oninput = ch; t.oninput = ch;
+    tr.querySelector('.rsv').onclick = () => ruleSave(tr.dataset.b, Number(w.value) || 0, Number(t.value) || 0);
+    tr.querySelector('.rdel').onclick = () => ruleSave(tr.dataset.b, null, null);
+  });
+  $('#radd').onclick = () => { const b = $('#rnb').value.trim(); if (!b) return toast('Enter a brand', true); ruleSave(b, Number($('#rnw').value) || 0, Number($('#rnt').value) || 0); };
   $('#psup').onchange = () => { PLAT.sup = $('#psup').value; draw(); };
   $('#pbr').onchange = () => { PLAT.brand = $('#pbr').value; draw(); };
   $('#pmv').onclick = () => {
@@ -953,10 +981,11 @@ async function invPlatforms(el) {
     const w = Number($('#pw').value), t = Number($('#pt').value);
     const m = modal(`<h2>Update to Whatnot ${w}% / TikTok ${t}%?</h2><p>Every SKU is re-split from what's on hand now. Units held by shows that aren't finalized stay with their platform.
       Your manual moves are replaced.${anyLive ? ' A show is live: this is allowed, and its held units stay put.' : ''}</p>
+      ${rules.length ? `<label class="row" style="gap:6px;margin:8px 0"><input type="checkbox" id="urul" checked> Follow brand rules (${rules.map(r => esc(r.brand)).join(', ')})</label>` : ''}
       <label class="f">Units that don't split evenly go to${extraSel('uex', d.extra_to)}<span class="muted small">Default from Settings → Inventory. This choice is for this update only.</span></label><div class="err" id="ue"></div>
       <div class="actions"><button class="btn primary" id="uy">Update</button></div>`);
     m.querySelector('#uy').onclick = async () => { try {
-      const args = { p_whatnot_pct: w, p_tiktok_pct: t, p_reason: null, p_extra_to: m.querySelector('#uex').value };
+      const args = { p_whatnot_pct: w, p_tiktok_pct: t, p_reason: null, p_extra_to: m.querySelector('#uex').value, p_rules: m.querySelector('#urul') ? m.querySelector('#urul').checked : true };
       let x = await rpc('tfd_split_update', args);
       if (x.needs_confirm) { m.remove(); if (!await liveRisk(x.warnings)) return; x = await rpc('tfd_split_update', { ...args, p_confirm: true }); } else m.remove();
       toast(`Updated: ${x.changed} SKU(s) changed, ${x.unassigned_skus} with units in Unassigned`); invPlatforms(el); } catch (e) { m.querySelector('#ue').textContent = e.message; } };
