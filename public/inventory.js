@@ -350,6 +350,7 @@ async function lotView(el, id) {
         const catVal = p && f !== 'bin_code' ? cellShow(col, p[f]) : '';
         inp.placeholder = c.status === 'existing' && catVal !== '' ? String(catVal) : (f === 'bin_code' && c.status === 'new' && !req.has('bin') ? 'NOT_ASSIGNED' : '');
         if (f === 'unit_cost_cents' && l.not_on_invoice) { inp.placeholder = 'pending'; if (!bad[f]) inp.title = 'Leave blank if you don\'t know the cost yet: the SKU is blocked from shows until you enter it'; }
+        if (f === 'weight_oz' && !inp.placeholder && c.default_weight_oz != null) { inp.placeholder = `${Number(c.default_weight_oz)} (default)`; if (!inp.title) inp.title = 'Blank = the category default weight (Settings → Inventory)'; }
         if (f === 'bin_code') {
           const soldOut = c.status === 'existing' && p && p.on_hand === 0, lock = c.status === 'existing' && !soldOut;
           inp.disabled = lock;

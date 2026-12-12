@@ -377,9 +377,9 @@ const REQ_GROUPS = [
     ['color_name', 'Color name'], ['retail', 'Retail price'], ['weight', 'Weight'], ['image_url', 'Listing image URL'], ['lot_photo', 'Lot image (internal photo of the item / box, per row)'], ['category', 'Category'],
     ['subcategory', 'Subcategory'], ['specs', 'Specs'], ['bin', 'Bin (if off, a blank bin goes to NOT_ASSIGNED)'], ['invoiced_qty', 'Invoiced qty'], ['received_qty', 'Received qty']]],
 ];
-function secInventory(el) {
+async function secInventory(el) {
   const v = S.settings.settings.inventory;
-  el.innerHTML = `<div class="panel"><div class="head"><h2>Inventory</h2>${historyLink('inventory')}</div>
+  el.innerHTML = `<div id="catw"></div><div class="panel"><div class="head"><h2>Inventory</h2>${historyLink('inventory')}</div>
     <h3>Required when confirming a lot</h3><p class="muted small">Turn on what every lot must have before you can confirm the count. Unit cost is always required (profit and floors depend on it).
       Product fields are only checked on NEW SKUs. Matched SKUs already have them.</p>
     ${REQ_GROUPS.map(([g, fields]) => `<h3 class="small muted" style="margin:14px 0 2px">${g}</h3>` + fields.map(([k, l]) => `<div class="toggle"><span>${l}</span>${sw('if_' + k, v.required_fields.includes(k))}</div>`).join('')).join('')}
@@ -395,6 +395,34 @@ function secInventory(el) {
     } catch (err) { toast(err.message, true); }
   };
   wireHistory(el);
+  await secCategoryWeights($('#catw'));
+}
+// Default weight per category (0023): a blank weight on a lot row uses this, so the receiver never types weight.
+async function secCategoryWeights(box) {
+  const rows = await rpc('tfd_category_weights');
+  box.innerHTML = `<div class="panel"><h2>Default weight per category</h2>
+    <p class="muted small">Leave Weight blank on a lot row and the new SKU gets its category's weight (e.g. sunglasses with case). A weight typed on the row always wins.
+      Matched SKUs keep their weight; one with no weight gets the default when it comes in again.</p>
+    <table id="cwt"><tr><th>Category</th><th>Default weight</th><th>SKUs</th><th></th></tr>
+    ${rows.map((r, i) => `<tr><td><b>${esc(r.category)}</b></td>
+      <td><div class="affix"><input data-cw="${i}" type="number" step="0.01" min="0" style="width:90px" value="${r.weight_oz ?? ''}" placeholder="none"><span>oz</span></div></td>
+      <td class="small">${r.skus}${r.skus_no_weight ? ` <span style="color:var(--warn)">(${r.skus_no_weight} with no weight)</span>` : ''}</td>
+      <td><button class="btn sm" data-cws="${i}">Save</button></td></tr>`).join('')}
+    <tr><td><input id="cwn" class="inp" placeholder="New category" style="width:180px"></td>
+      <td><div class="affix"><input id="cwv" type="number" step="0.01" min="0" style="width:90px" placeholder="oz"><span>oz</span></div></td><td></td>
+      <td><button class="btn sm" id="cwa">Add</button></td></tr></table>
+    <p class="muted small">Categories come from your SKUs and lots. Clear a weight and save to remove the default.</p></div>`;
+  const save = async (cat, raw, noWeight) => {
+    const s = String(raw).trim(); const w = s === '' ? null : Number(s);
+    if (w !== null && !(w > 0)) return toast('Weight must be more than 0 oz', true);
+    let fill = false;
+    if (w !== null && noWeight > 0) fill = confirm(`${noWeight} SKU(s) in ${cat} have no weight. Give them ${w} oz too?`);
+    try { const r = await rpc('tfd_category_weight_set', { p_category: cat, p_weight_oz: w, p_fill_blank: fill });
+      toast(r.unchanged ? 'No changes' : r.filled ? `Saved · ${r.filled} SKU(s) filled` : 'Saved'); secCategoryWeights(box); }
+    catch (e) { toast(e.message, true); }
+  };
+  box.querySelectorAll('[data-cws]').forEach(b => b.onclick = () => { const r = rows[b.dataset.cws]; save(r.category, box.querySelector(`[data-cw="${b.dataset.cws}"]`).value, r.skus_no_weight); });
+  box.querySelector('#cwa').onclick = () => { const c = box.querySelector('#cwn').value.trim(); if (!c) return toast('Type a category', true); save(c, box.querySelector('#cwv').value, 0); };
 }
 const VALUE_FIELDS = [['supplier', 'Supplier'], ['brand', 'Brand'], ['model', 'Model #'], ['color_code', 'Color code'], ['lens_size', 'Lens size'], ['name', 'Product name'],
   ['color_name', 'Color name'], ['category', 'Category'], ['subcategory', 'Subcategory'], ['specs', 'Specs'], ['bin', 'Bin']];
