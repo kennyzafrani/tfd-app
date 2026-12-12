@@ -396,7 +396,7 @@ async function liveScreen(main, s) {
   $('#scan').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const v = e.target.value; e.target.value = ''; scan(v); } });
   if ($('#again')) $('#again').onclick = () => { const k = $('#again').dataset.sku; if (k) scan(k); $('#scan').focus(); };
   $('#un').onclick = () => online(async () => {
-    const last = L.s.pulls.find(p => p.status === 'held'); if (!last) return toast('Nothing to undo', true);
+    const last = L.s.pulls.find(p => p.status === 'held' && !(p.kind === 'bundle' && p.bundle_no !== L.s.open_bundle)); if (!last) return toast('Nothing to undo', true);
     if (!await ask('Undo last?', `Undo ${pullName(last)} (SKU ${last.sku})? The unit goes back to available.`, 'Undo')) return;
     await rpc('tfd_pull_undo_last', { p_show: s.id }); msg(`Undid ${pullName(last)}.`); await refresh();
   });

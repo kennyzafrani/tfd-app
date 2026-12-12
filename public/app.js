@@ -32,13 +32,27 @@ async function token() {
   s.last = Date.now(); saveSession(s);
   return s.access;
 }
-// double-click guard: the button that started a save stays disabled until the server answers, so a second click can't save twice
-let lastBtn = null, lastBtnAt = 0;
-document.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('button') : null; if (b) { lastBtn = b; lastBtnAt = Date.now(); } }, true);
+// double-click guard, two parts:
+//  1. after a button starts a save, a second click on the same button (same id or label) within 0.8 s is ignored, even if the screen
+//     redrew the button in between (buttons that don't save, like "Add person", can still be clicked fast)
+//     (a quick double-click on "Save adjustment" used to hit the freshly reset form and save a second, different adjustment);
+//  2. the button that started a save stays disabled until the server answers.
+let lastBtn = null, lastBtnAt = 0, lastKey = '', lastKeyAt = 0;
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (!b) return;
+  const key = (b.id ? '#' + b.id : '') + '|' + (b.textContent || '').trim().slice(0, 60) + '|' + (b.dataset ? JSON.stringify(b.dataset) : '');
+  const now = Date.now();
+  if (key === lastKey && now - lastKeyAt < 800) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  lastKey = ''; // clicking anything else in between means the next click is on purpose
+  lastBtn = b; lastBtnAt = now; lastBtn._k = key;
+}, true);
+// typing or changing a field in between means the second click is on purpose, so let it through
+['input', 'change'].forEach(t => document.addEventListener(t, () => { lastKey = ''; }, true));
 async function rpc(fn, args = {}) {
   const btn = lastBtn && Date.now() - lastBtnAt < 1500 && !lastBtn.disabled ? lastBtn : null;
   lastBtn = null;
-  if (btn) btn.disabled = true;
+  if (btn) { btn.disabled = true; lastKey = btn._k || ''; lastKeyAt = lastBtnAt; }
   try {
     const t = await token();
     if (!t && S.state && S.state.me) { await boot(); throw new Error('Signed out'); }

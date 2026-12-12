@@ -246,11 +246,12 @@ function lotDeleteModal(lots, done) {
 
 // enter the cost of a "not on invoice" row after the lot is confirmed (unblocks the SKU for shows)
 function lotCostModal(l, done) {
-  const m = modal(`<h2>Enter cost: row ${l.line_no}, SKU ${esc(l.result_sku)}</h2>
-    <p>${esc(l.name || [l.brand, l.model].filter(Boolean).join(' '))} · ${l.received_qty} unit(s), not on the invoice.</p>
+  const fix = !l.cost_pending;   // correcting a cost that was already entered
+  const m = modal(`<h2>${fix ? 'Change cost' : 'Enter cost'}: row ${l.line_no}, SKU ${esc(l.result_sku)}</h2>
+    <p>${esc(l.name || [l.brand, l.model].filter(Boolean).join(' '))} · ${l.received_qty} unit(s), not on the invoice.${fix ? ` Now ${money(l.unit_cost_cents)} each.` : ''}</p>
     <div class="grid"><label class="f">Unit cost $<input id="kc" class="inp" inputmode="decimal" placeholder="e.g. 42.00 (0 if not billed)"></label>
-      <label class="f">Note<input id="kr" class="inp" placeholder="e.g. billed on credit memo 1182"></label></div>
-    <p class="muted small">Sets the cost for these units (FIFO) and lets the SKU be used in shows again.</p>
+      <label class="f">${fix ? 'Reason (required)' : 'Note'}<input id="kr" class="inp" placeholder="${fix ? 'e.g. typo, invoice says 35.00' : 'e.g. billed on credit memo 1182'}"></label></div>
+    <p class="muted small">${fix ? 'Only possible while none of these units has been sold or removed.' : 'Sets the cost for these units (FIFO) and lets the SKU be used in shows again.'}</p>
     <div class="err" id="ke"></div><div class="actions"><button class="btn primary" id="ky">Save cost</button></div>`);
   m.querySelector('#ky').onclick = async () => {
     try { const raw = m.querySelector('#kc').value.trim(); const c = raw === '' ? null : dollarsIn(raw); if (c == null) throw new Error('Enter a dollar amount (0 if not billed)');
@@ -289,7 +290,7 @@ async function lotView(el, id) {
     $('#lgrid').innerHTML = `<tr><th class="stk0">#</th><th class="stk1">SKU</th>${LOT_COLS.map(c => `<th>${c[1]}</th>`).join('')}<th>Lot image</th></tr>
       ${r.lines.map(l => `<tr><td class="stk0">${l.line_no}</td><td class="stk1">${l.result_sku ? `<a href="#" data-sku="${l.result_sku}" class="mono"><b>${l.result_sku}</b></a>` : '<span class="muted small">no SKU (0 received)</span>'}
         ${l.not_on_invoice ? '<div class="small" style="color:var(--warn)">Not on invoice</div>' : l.received_qty !== null && l.invoiced_qty !== null && l.received_qty !== l.invoiced_qty ? `<div class="small" style="color:var(--bad)">${l.received_qty < l.invoiced_qty ? 'Short' : 'Over'} by ${Math.abs(l.received_qty - l.invoiced_qty)}</div>` : ''}
-        ${l.cost_pending && l.result_sku ? `<div class="small" style="color:var(--bad)">Cost pending · not in shows</div>${S.state.me.role === 'admin' ? `<button class="btn sm primary" data-cost="${l.id}">Enter cost</button>` : ''}` : ''}</td>
+        ${l.cost_pending && l.result_sku ? `<div class="small" style="color:var(--bad)">Cost pending · not in shows</div>${S.state.me.role === 'admin' ? `<button class="btn sm primary" data-cost="${l.id}">Enter cost</button>` : ''}` : ''}${!l.cost_pending && l.not_on_invoice && l.result_sku && r.status === 'confirmed' && S.state.me.role === 'admin' ? `<button class="btn sm" data-cost="${l.id}">Change cost</button>` : ''}</td>
         ${LOT_COLS.map(c => `<td class="ro">${esc(c[2] === 'bool' ? (l[c[0]] ? 'Yes' : '') : c[2] === 'money' ? (l[c[0]] === null ? (c[0] === 'unit_cost_cents' && l.cost_pending ? 'pending' : '') : money(l[c[0]])) : (l[c[0]] ?? ''))}</td>`).join('')}<td data-phl="${l.id}"></td></tr>`).join('')}`;
     fillPhotoCells($('#lgrid'), r, reload);
     el.querySelectorAll('[data-sku]').forEach(a => a.onclick = e => { e.preventDefault(); skuDrawer(a.dataset.sku, reload); });

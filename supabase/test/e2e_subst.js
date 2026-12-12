@@ -54,8 +54,11 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
 
   await page.goto(BASE + '/#inventory/lots'); await page.waitForSelector('#ltbl'); await page.click('#ltbl tr[data-r]'); await page.waitForSelector('[data-cost]');
   await page.click('[data-cost]'); await page.fill('#kc', '25'); await page.fill('#kr', 'credit memo'); await page.click('#ky');
-  await page.waitForSelector('[data-cost]', { state: 'detached' });
+  await page.waitForSelector('button[data-cost]:has-text("Change cost")');
   ok((await page.textContent('#lgrid')).includes('$25.00'), 'cost saved on the lot');
+  await page.click('button[data-cost]:has-text("Change cost")'); await page.fill('#kc', '30'); await page.fill('#kr', 'supplier corrected price'); await page.click('#ky');
+  await page.waitForFunction(() => document.querySelector('#lgrid').textContent.includes('$30.00'));
+  ok(true, 'Change cost corrected a not-on-invoice cost to $30');
   await page.goto(BASE + '/#inventory/stock'); await page.waitForSelector('#stbl');
   ok(!(await page.locator('tr[data-sku]', { hasText: 'S2' }).textContent()).includes('Cost pending'), 'floor back in Stock');
 
