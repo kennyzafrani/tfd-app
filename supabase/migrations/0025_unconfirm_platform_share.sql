@@ -1,4 +1,4 @@
--- 0023: unconfirming (or deleting) a confirmed lot now also takes its units back out of Whatnot / TikTok.
+-- 0025: unconfirming (or deleting) a confirmed lot now also takes its units back out of Whatnot / TikTok.
 -- Found in the receiving rehearsal (Dec 12, 2026): the platform-split trigger (0018) only reacted to the Activity Log
 -- "undo lot" move (receipt_undo), not to Unconfirm / Delete lot (lot_unconfirm), so Whatnot + TikTok could stay above
 -- what's on hand (Unassigned went negative) and the Whatnot export could list units that no longer exist.
