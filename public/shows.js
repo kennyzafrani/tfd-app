@@ -208,7 +208,7 @@ async function liveScreen(main, s) {
       <div class="lstat"><span class="pill" id="sync"></span></div></div>
     <div class="livegrid"><div>
       <div class="panel scanp"><div class="row"><input id="scan" class="inp scaninp" autocomplete="off" inputmode="numeric">
-        ${listed ? '<button class="btn" id="wm">Record win: off</button>' : `<button class="btn primary" id="again" disabled>Run again</button>${s.platform === 'whatnot' ? '<button class="btn" id="gv">Giveaway: off</button>' : ''}`}</div>
+        ${listed ? '<button class="btn" id="wm">Record win: off</button>' : `<button class="btn primary" id="again" disabled>Run again</button>`}</div>
         ${listed ? '' : '<div class="muted small" id="againl" style="margin-top:6px"></div>'}
         <div id="msg"></div></div>
       <div class="panel" id="card"><p class="muted">${listed ? 'Scan a bag to see its details and floor. Lookups hold nothing. Turn on Record win to log the item a buyer picked.' : 'Scan the first pull. For a buyer\'s choice, scan the item they picked.'}</p></div>
@@ -245,7 +245,7 @@ async function liveScreen(main, s) {
     $('#pl').innerHTML = rows.slice(0, 200).map(p => `<div class="prow ${p.status === 'void' ? 'void' : ''}"><div><b>${p.kind === 'win' ? 'Win #' : (sv.part > 1 || p.part > 1 ? `P${p.part} #` : '#')}${p.pull_no}</b>
         <span class="mono small">${p.sku}</span> ${esc(p.name || [p.brand, p.model].filter(Boolean).join(' '))}
         ${p.kind === 'giveaway' ? '<span class="tag claude">Giveaway</span>' : ''}${p.outside_list ? '<span class="tag off">Outside list</span>' : ''}${p.queued ? '<span class="tag off">waiting</span>' : ''}${p.status === 'void' ? `<span class="tag off">Void</span> <span class="muted small">${esc(p.note || '')}</span>` : ''}</div>
-      ${!p.queued && p.status === 'held' ? `<div class="row"><button class="btn sm" data-ed="${p.id}">Edit SKU</button>${sv.platform === 'whatnot' && p.kind !== 'win' ? `<button class="btn sm" data-gv="${p.id}" data-k="${p.kind}">${p.kind === 'giveaway' ? 'Not giveaway' : 'Giveaway'}</button>` : ''}<button class="btn sm danger" data-vd="${p.id}">Void</button></div>` : ''}</div>`).join('')
+      ${!p.queued && p.status === 'held' ? `<div class="row"><button class="btn sm" data-ed="${p.id}">Edit SKU</button>${false && sv.platform === 'whatnot' && p.kind !== 'win' ? `<button class="btn sm" data-gv="${p.id}" data-k="${p.kind}">${p.kind === 'giveaway' ? 'Not giveaway' : 'Giveaway'}</button>` : ''}<button class="btn sm danger" data-vd="${p.id}">Void</button></div>` : ''}</div>`).join('')
       || '<p class="muted">Nothing yet.</p>';
     $('#pl').querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editPull(sv, sv.pulls.find(p => p.id === Number(b.dataset.ed)), refresh));
     $('#pl').querySelectorAll('[data-vd]').forEach(b => b.onclick = () => voidPull(sv.pulls.find(p => p.id === Number(b.dataset.vd)), refresh));
