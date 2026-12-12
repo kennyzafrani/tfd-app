@@ -14,7 +14,7 @@ begin
 
   -- 0. starting state (read-only)
   rep := rep || jsonb_build_object('step', '0 start', 'products', (select count(*) from products), 'lots', (select count(*) from receipts),
-    'bins', (select jsonb_agg(code order by code) from bins), 'claude_profile', (select jsonb_build_object('role', role, 'active', active) from profiles where auth_id = claude::uuid),
+    'bins', (select count(*) from bins), 'bin_sample', (select jsonb_agg(code) from (select code from bins order by id limit 6) b), 'claude_profile', (select jsonb_build_object('role', role, 'active', active) from profiles where auth_id = claude::uuid),
     'required_fields', tfd_get_setting('inventory')->'required_fields', 'split', tfd_split_pct(),
     'whatnot_fees', tfd_get_setting('platform.whatnot'), 'tiktok_fees', tfd_get_setting('platform.tiktok'),
     'pricing', tfd_get_setting('pricing'), 'live', jsonb_build_object('whatnot', tfd_platform_live('whatnot'), 'tiktok', tfd_platform_live('tiktok')));
