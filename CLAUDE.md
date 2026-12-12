@@ -65,9 +65,9 @@ that number only (never by time).
 - Platform stock (0018): `stock_alloc` ledger per SKU/platform; Unassigned = on_hand − Whatnot − TikTok.
   Shows have `stock_mode` 'platform' | 'all'. Helpers: `tfd_show_avail`, `tfd_bucket`, `tfd_held_on`.
 - Product names are automatic: "Brand - Model (Color name, Size mm)" (0019).
-- Returns + Ledger (0021): `returns`, `ledger_entries` (in/out/track), `tfd_ledger`, `tfd_return_*`.
+- Returns + Ledger (0021, 0032): `returns`, `ledger_entries` (in/out/track) per account with source tags; Cash = all accounts; Whatnot payouts are transfers.
 
-### Migrations (all live through 0031)
+### Migrations (all live through 0032)
 0001 phase1 · 0002 inventory · 0003 lots · 0004–0006 · 0007 shows · 0008 show flow · 0009 show import ·
 0010–0012 matching/dashboard · 0013–0014 fulfillment · 0015 payroll · 0016 pack bulk / inventory value ·
 0017 lot column edit · 0018 platform stock · 0019 product names · 0020 net revenue · 0021 returns + ledger ·
@@ -79,7 +79,8 @@ that number only (never by time).
 0028 puts back the lot cost-pending flag (0026 had dropped it; "Enter cost" button missing) ·
 **0029 extra units + moves** ("Extra units go to" Whatnot/TikTok/Unassigned: setting `stock_extra`, per lot `receipts.extra_to`, per Update `p_extra_to`; nothing lands in Unassigned unless chosen; `tfd_split_move` bulk moves all / N / % / a lot's units; Platforms filters by lot/supplier/brand) ·
 **0030 lot send-to + brand rules** (`receipts.split_whatnot_pct/split_tiktok_pct` = "Send this lot to"; `split_rules` per brand; precedence lot > brand rule > saved split; Update `p_rules`) ·
-**0031 bug-hunt fixes** (unconfirm trims platforms after layers are gone; `tfd_show` hides totals/ad spend from non-admins; $0 returns skip the ledger line; restocked return → platform it sold on, adjust-in → "Extra units go to"; brand rules match via `tfd_brand_key` (ignores case/spaces/punctuation); anon revoked on 0016–0021 functions; Dashboard Net profit subtracts returns: refund − fee back − cost if restocked).
+**0031 bug-hunt fixes** (unconfirm trims platforms after layers are gone; `tfd_show` hides totals/ad spend from non-admins; $0 returns skip the ledger line; restocked return → platform it sold on, adjust-in → "Extra units go to"; brand rules match via `tfd_brand_key` (ignores case/spaces/punctuation); anon revoked on 0016–0021 functions; Dashboard Net profit subtracts returns: refund − fee back − cost if restocked) ·
+**0032 ledger accounts + tags** (`ledger_accounts` Bank / Whatnot balance / Business card; entries get `account_id`, `tag`, `transfer_id`, `import_key`; a payout = Transfer pair, never income; `ledger_rules` tag rules, unknown lines = "Needs review"; `tfd_ledger_view`, `tfd_ledger_entry_save`, `tfd_ledger_import`, `tfd_ledger_rule_*`, `tfd_ledger_check`; old `tfd_ledger_save` → Bank).
 
 ## 4. How changes ship (follow exactly)
 

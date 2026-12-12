@@ -59,6 +59,51 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   ok(!(await page.textContent('#main')).includes('Return: order'), 'return undone: refund line gone');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#lexp')]);
   ok(fs.readFileSync(await dl.path(), 'utf8').includes('First pallet'), 'CSV export');
+  // ---- 0032: accounts, tags, statement import, transfers, rules, balance check
+  const tmp = n => path.join(OUT, n);
+  fs.writeFileSync(tmp('wn_ledger.csv'), 'Created date,Amount,Listing ID,Order ID,Message,Status,Transaction type,Completed date\n'
+    + '2026-12-06,800.00,L1,O-1,Sale,Completed,SALES,2026-12-06\n2026-12-06,-9.00,,O-1,Shipping label,Completed,ADJUSTMENT,2026-12-06\n'
+    + '2026-12-07,-600.00,,,Payout,Completed,PAYOUT,2026-12-07\n2026-12-07,5.00,,,Promo credit,Completed,REWARD,2026-12-07\n2026-12-08,50.00,L2,O-2,Sale,Processing,SALES,\n');
+  fs.writeFileSync(tmp('bank.csv'), 'Posting Date,Description,Debit,Credit\n12/08/2026,WHATNOT INC PAYOUT,,600.00\n12/09/2026,GUSTO PAYROLL 99,300.00,\n12/10/2026,ULINE SUPPLIES,"1,045.10",\n');
+  await page.selectOption('#lp', 'all'); await page.waitForTimeout(500);
+  await page.click('#limp'); await page.setInputFiles('#ifile', tmp('wn_ledger.csv')); await page.waitForSelector('#iwn');
+  let prev = (await page.innerText('#iprev')).replace(/\s+/g, ' ');
+  ok(prev.includes('3 line(s)') && prev.includes('credit') && prev.includes('Processing'), 'Whatnot file: 3 lines, credit + processing left out: ' + prev);
+  await page.click('#igo'); await page.waitForSelector('#igo', { state: 'detached' }); await page.waitForTimeout(500);
+  await page.click('#limp'); await page.setInputFiles('#ifile', tmp('bank.csv')); await page.waitForSelector('#mdeb');
+  prev = (await page.innerText('#iprev')).replace(/\s+/g, ' ');
+  ok(prev.includes('3 line(s)') && prev.includes('+$600.00') && prev.includes('$1,345.10') === false && prev.includes('1345.10'), 'bank file: debit/credit columns read: ' + prev);
+  await page.click('#igo'); await page.waitForSelector('#igo', { state: 'detached' }); await page.waitForTimeout(500);
+  let body2 = (await page.innerText('#main')).replace(/\s+/g, ' ');
+  ok(body2.includes('to Bank') && body2.includes('from Whatnot balance'), 'payout paired as a transfer both ways');
+  ok(body2.includes('Transfers $600.00'), 'transfer shown apart, not income');
+  ok(body2.includes('Income $890.00'), 'income = TikTok payout 90 + Whatnot sale 800 (payout not counted twice): ' + body2.slice(0, 900));
+  ok(body2.includes('2 line(s) need review'), 'label adjustment + Uline need review');
+  // re-import: nothing doubles
+  await page.click('#limp'); await page.setInputFiles('#ifile', tmp('bank.csv')); await page.waitForSelector('#mdeb'); await page.click('#igo'); await page.waitForSelector('#igo', { state: 'detached' }); await page.waitForTimeout(500);
+  ok((await page.innerText('#main')).includes('2 line(s) need review'), 're-import adds nothing');
+  // sort the Uline line and make a rule
+  await page.locator('tr', { hasText: 'ULINE SUPPLIES' }).locator('[data-le]').click();
+  await page.selectOption('#lc', 'Shipping & supplies'); await page.fill('#ltg', 'Supplies'); await page.check('#lmr'); await page.fill('#lmt', 'ULINE'); await page.click('#lsv');
+  await page.waitForSelector('#lsv', { state: 'detached' }); await page.waitForTimeout(500);
+  ok((await page.innerText('#main')).includes('1 line(s) need review'), 'one left to review');
+  await page.click('#lrules'); await page.waitForSelector('#rm');
+  ok((await page.innerText('.modal')).includes('ULINE'), 'rule saved'); await page.click('.modal [data-close]');
+  // tag filter
+  await page.selectOption('#ltag', 'Gusto'); await page.waitForTimeout(500);
+  ok((await page.locator('#ltable tr').count()) === 2, 'filter by tag: 1 Gusto line');
+  await page.selectOption('#ltag', ''); await page.waitForTimeout(500);
+  // balance check: Whatnot = 800 − 9 − 600 = 191
+  await page.locator('#laccts .tile', { hasText: 'Whatnot balance' }).locator('[data-chk]').click();
+  await page.fill('#cdt', '2026-12-31'); await page.fill('#cbal', '191.00'); await page.click('#cgo'); await page.waitForSelector('.note.ok');
+  await page.click('.modal [data-close]'); await page.waitForTimeout(500);
+  ok((await page.innerText('#laccts')).includes('Matches the statement'), 'Whatnot balance matches');
+  // manual transfer: pay the card from the bank
+  await page.click('#ladd'); await page.click('#ld button[data-v="transfer"]'); await page.fill('#lam', '100');
+  await page.selectOption('#loa', { label: 'Business card' }); await page.fill('#lds', 'Card bill'); await page.click('#lsv');
+  await page.waitForSelector('#lsv', { state: 'detached' }); await page.waitForTimeout(500);
+  ok((await page.innerText('#laccts')).replace(/\s+/g, ' ').includes('Business card $100.00'), 'card got the transfer');
+  { const b = (await page.innerText('#main')).replace(/\s+/g, ' '); ok(b.includes('Transfers $700.00'), 'still not income: ' + b.slice(0, 1200)); }
   ok(errs.length === 0, 'no page errors ' + errs.join(' | '));
   log('LEDGER E2E PASSED'); await browser.close(); process.exit(0);
 })().catch(e => { log(e.message); process.exit(1); });
