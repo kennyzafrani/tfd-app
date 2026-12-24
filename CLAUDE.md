@@ -54,7 +54,7 @@ that number only (never by time).
 |---|---|---|
 | Website `public/` | Netlify, **auto-deploys on push to `main`** | Vanilla JS: app.js, inventory.js, shows.js, showimport.js, dashboard.js, fulfillment.js, payroll.js, ledger.js |
 | Server functions `netlify/functions/` | Netlify | Creating logins / passwords (uses the service key) |
-| Edge Functions `supabase/functions/` | Supabase (Kenny pastes them in Dashboard → Edge Functions; the MCP can't deploy from a thread) | `ai-lot-reader`: invoice/receiver files → lot rows via Claude Opus 5.5 (secret `ANTHROPIC_API_KEY`); `whatnot-probe` |
+| Edge Functions `supabase/functions/` | Supabase (Kenny pastes them in Dashboard → Edge Functions; the MCP can't deploy from a thread) | `ai-lot-reader`: receiving chat (files + messages → lot rows) via Claude Opus 5.5 (secret `ANTHROPIC_API_KEY`); `whatnot-probe` |
 | Database `supabase/migrations/` | Supabase project **`exnrypmhuphuwfmdrtdz`** (free plan; Pro coming) | All data + every rule |
 
 - Live site: https://theframedropops.netlify.app · Repo: `kennyzafrani/tfd-app` (private).
@@ -162,9 +162,12 @@ user. Full steps are in the Operator Manual. Summary:
    held/sold units never move; lowering a live platform's qty happens before handing units over. TikTok
    share is internal only (stock is never uploaded to TikTok). Kenny goes live on one channel at a time for now.
 3. **AI features** (Kenny will create an Anthropic API key later and store it himself; budget < $50/mo is fine):
-   **Built Dec 24: invoice reader** (New lot → "Or let AI read it": PDF/photos/CSV + note → Edge Function
-   `ai-lot-reader` → review screen → "Create draft lot" via `tfd_receipt_create`; saves nothing itself; admins only;
-   Kenny's cap $100/mo in the Claude Console; plan doc https://claude.ai/artifact/XEjDGTwvsMfAPJqRpWaJhh).
+   **Built Dec 24: receiving chat** (New lot → "Receive with AI": attach the receiver count sheet
+   `public/TFD-Receiver-Count.xlsx` (Brand, Model / Name, UPC as text, Received Qty, Unit Cost) and/or invoice
+   (PDF/photos/Excel/CSV; .xlsx read in the browser), talk, rows update each turn → "Create draft lot" via
+   `tfd_receipt_create`. Edge Function `ai-lot-reader` is stateless: the page resends the conversation (Claude's
+   earlier answers unchanged) each turn; saves nothing itself; admins only; Kenny's cap $100/mo in the Claude
+   Console; plan doc https://claude.ai/artifact/XEjDGTwvsMfAPJqRpWaJhh).
    (1) in-app help assistant that knows the manual/spec — **role-scoped: streamer's assistant never sees cost
    or pay**; (2) invoice reader (PDF/photo → receiving rows; receiver still counts); (3) "ask your numbers" for
    admins; (4) post-import show recap; (5) supplier claim email draft; (6) listing text. **No AI images ever** —

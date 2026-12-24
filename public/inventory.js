@@ -197,12 +197,10 @@ async function invLots(el) {
       <label class="f" style="margin-top:12px">TFD template CSV (leave empty to type the rows in yourself)<input id="rf" type="file" accept=".csv"></label>
       <p class="muted small">The lot is named Supplier · Invoice # · Date automatically. You can rename it.</p>
       <div class="err" id="re"></div><div class="actions"><button class="btn primary" id="rgo">Create lot</button></div>
-      <div class="panel" style="margin-top:14px"><h3 style="margin-top:0">Or let AI read it</h3>
-        <p class="muted small">Attach the invoice and your receiver's count (PDF, photos or CSV, up to 10 files). Type anything else, like what was missing or extra. AI fills the rows; you check them before the draft lot is made, and nothing changes stock until you confirm the count.</p>
-        <label class="f">Files<input id="raf" type="file" multiple accept=".pdf,.csv,.txt,image/*"></label>
-        <label class="f">Note (optional)<textarea id="ran" class="inp" rows="3" placeholder="e.g. Receiver says 2 of the RB2140 black were missing, and 1 extra Gucci came that isn't on the invoice"></textarea></label>
-        <div class="err" id="rae"></div><div class="actions"><button class="btn primary" id="rai">Read with AI</button></div></div>`);
-    m.querySelector('#rai').onclick = () => aiReadLot(m);
+      <div class="panel" style="margin-top:14px"><h3 style="margin-top:0">Or receive with AI</h3>
+        <p class="muted small">Chat with AI: attach your receiver's count sheet and/or the invoice, fix anything in plain words, then make the draft lot. <a href="/TFD-Receiver-Count.xlsx" download id="rtpl">Download the receiver count sheet</a> (Brand, Model / Name, UPC, Received Qty, Unit Cost).</p>
+        <div class="actions"><button class="btn primary" id="rai">Receive with AI</button></div></div>`);
+    m.querySelector('#rai').onclick = () => { const typed = { supplier: m.querySelector('#rs').value.trim(), invoice_no: m.querySelector('#ri').value.trim(), date: m.querySelector('#rd').value }; m.remove(); aiReceive(typed); };
     m.querySelector('#rgo').onclick = async () => {
       try {
         let lines = [], meta = {}, fname = null;
@@ -217,15 +215,61 @@ async function invLots(el) {
   draw();
 }
 
-// ---------------------------------------------------------------- AI lot reader (Supabase Edge Function ai-lot-reader)
-// Sends the files to the server, which asks Claude for lot rows. Nothing is saved until "Create draft lot".
+// ---------------------------------------------------------------- Receiving chat (Supabase Edge Function ai-lot-reader)
+// Talk to AI while receiving: attach the receiver's count sheet / invoice, correct it in plain words, then
+// "Create draft lot". The server stores nothing; this page keeps the conversation and sends it each turn.
 const AI_IMG_MAX = 2000;   // longest side in px; smaller photos read just as well, cost less and upload faster
 const b64 = buf => { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+// minimal .xlsx reader (zip + XML, no library): first sheet → CSV text. Text cells keep leading zeros.
+async function xlsxToCSV(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('not a valid Excel file');
+  const files = {};
+  let p = dv.getUint32(eocd + 16, true);
+  for (let n = dv.getUint16(eocd + 10, true); n > 0; n--) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    files[dec.decode(u8.subarray(p + 46, p + 46 + nl))] = { method, csize, off };
+    p += 46 + nl + el + cl;
+  }
+  const read = async name => {
+    const f = files[name]; if (!f) return null;
+    const start = f.off + 30 + dv.getUint16(f.off + 26, true) + dv.getUint16(f.off + 28, true);
+    const raw = u8.subarray(start, start + f.csize);
+    if (f.method === 0) return dec.decode(raw);
+    const s = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return dec.decode(await new Response(s).arrayBuffer());
+  };
+  const xml = t => new DOMParser().parseFromString(t, 'application/xml');
+  const ss = await read('xl/sharedStrings.xml');
+  const shared = ss ? [...xml(ss).getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join('')) : [];
+  const sheetName = files['xl/worksheets/sheet1.xml'] ? 'xl/worksheets/sheet1.xml' : Object.keys(files).filter(k => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()[0];
+  if (!sheetName) throw new Error('no sheet found in the Excel file');
+  const col = ref => { let n = 0; for (const ch of ref.replace(/\d+$/, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  const lines = [];
+  for (const row of xml(await read(sheetName)).getElementsByTagName('row')) {
+    const cells = [];
+    for (const c of row.getElementsByTagName('c')) {
+      const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+      let val = t === 's' ? (shared[Number(v && v.textContent)] ?? '') : t === 'inlineStr' ? [...c.getElementsByTagName('t')].map(x => x.textContent).join('') : (v ? v.textContent : '');
+      if (!t && /^\d+(\.\d+)?E\+\d+$/i.test(val) && Number.isSafeInteger(Number(val))) val = Number(val).toFixed(0);   // 1.2345E+11 → all digits
+      cells[col(c.getAttribute('r') || 'A1')] = val;
+    }
+    if (cells.some(x => x !== undefined && x !== '')) lines.push([...cells].map(x => { x = x ?? ''; return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }).join(','));
+  }
+  return lines.join('\n');
+}
 async function aiFile(f) {
   const n = f.name.toLowerCase();
   if (f.type === 'application/pdf' || n.endsWith('.pdf')) return { name: f.name, media_type: 'application/pdf', data: b64(await f.arrayBuffer()) };
+  if (n.endsWith('.xlsx')) {
+    try { return { name: f.name, media_type: 'text/plain', text: await xlsxToCSV(await f.arrayBuffer()) }; }
+    catch (e) { throw new Error(f.name + ': could not open it (' + e.message + '). Save it as CSV or PDF and try again'); }
+  }
   if (/\.(csv|txt|tsv)$/.test(n) || /^text\//.test(f.type)) return { name: f.name, media_type: 'text/plain', text: await f.text() };
-  if (/\.(xlsx|xls|numbers)$/.test(n)) throw new Error(f.name + ': save the spreadsheet as CSV or PDF first');
+  if (/\.(xls|numbers)$/.test(n)) throw new Error(f.name + ': save it as .xlsx, CSV or PDF first');
   if (f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|heif)$/.test(n)) {
     try {
       const bmp = await createImageBitmap(f);
@@ -239,32 +283,16 @@ async function aiFile(f) {
       throw new Error(f.name + ": this photo type can't be opened here. Take a screenshot of it or save it as JPG");
     }
   }
-  throw new Error(f.name + ": this file type can't be read. Use PDF, a photo, or CSV");
+  throw new Error(f.name + ": this file type can't be read. Use PDF, a photo, Excel or CSV");
 }
 async function aiCall(fn, payload) {
   const t = await token();
   if (!t) throw new Error('Please sign in again');
   const r = await fetch(`${CFG.url}/functions/v1/${fn}`, { method: 'POST', headers: { apikey: CFG.anonKey, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   const d = await r.json().catch(() => ({}));
-  if (r.status === 404) throw new Error("The AI reader isn't set up on the server yet");
-  if (!r.ok) throw new Error(d.error || d.message || 'The AI reader failed (' + r.status + ')');
+  if (r.status === 404) throw new Error("The AI isn't set up on the server yet");
+  if (!r.ok) throw new Error(d.error || d.message || 'The AI failed (' + r.status + ')');
   return d;
-}
-async function aiReadLot(m) {
-  const btn = m.querySelector('#rai'), err = m.querySelector('#rae');
-  const files = [...m.querySelector('#raf').files], note = m.querySelector('#ran').value.trim();
-  err.textContent = '';
-  if (!files.length && !note) { err.textContent = "Attach the invoice (and the receiver's count if you have it)."; return; }
-  if (files.length > 10) { err.textContent = 'Up to 10 files at a time.'; return; }
-  const typed = { supplier: m.querySelector('#rs').value.trim(), invoice_no: m.querySelector('#ri').value.trim(), date: m.querySelector('#rd').value };
-  btn.disabled = true; btn.textContent = 'Reading… (about a minute)';
-  try {
-    const payload = { files: [], note };
-    for (const f of files) payload.files.push(await aiFile(f));
-    const d = await aiCall('ai-lot-reader', payload);
-    m.remove();
-    aiReview(d, files.map(f => f.name), typed);
-  } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Read with AI'; }
 }
 function aiLines(rows) {
   const cents = v => v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Math.round(Number(v) * 100);
@@ -273,36 +301,82 @@ function aiLines(rows) {
     invoiced_qty: r.invoiced_qty ?? null, received_qty: r.received_qty ?? null, unit_cost_cents: cents(r.unit_cost), retail_cents: cents(r.retail),
     bin_code: txt(r.bin) ? txt(r.bin).toUpperCase() : null, specs: txt(r.specs), not_on_invoice: !!r.not_on_invoice }));
 }
-function aiReview(d, names, typed) {
-  const rows = Array.isArray(d.rows) ? d.rows : [], qs = Array.isArray(d.questions) ? d.questions : [];
-  const sum = k => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+function aiReceive(typed) {
+  const st = { turns: [], rows: [], qs: [], cost: 0, names: [], busy: false };
+  const m = modal(`<h2>Receive with AI</h2>
+    <p class="muted small">Attach your receiver's count sheet and/or the invoice, then talk to it like a person: "row 3 is 42 dollars", "the Gucci is a 55 not a 52". When the rows look right, click Create draft lot. Nothing changes stock until you confirm the count on the lot.</p>
+    <div class="grid">
+      <label class="f">Supplier${comboInput('as', 'supplier', typed.supplier || '')}</label>
+      <label class="f">Invoice #<input id="ai_i" class="inp" value="${esc(typed.invoice_no || '')}"></label>
+      <label class="f">Date received<input id="ai_d" class="inp" type="date" value="${esc(typed.date || '')}"></label></div>
+    <div id="aichat" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin:12px 0;max-height:38vh;min-height:80px;overflow-y:auto"><div class="muted small">No messages yet.</div></div>
+    <label class="f">Attach files (PDF, photos, Excel or CSV)<input id="aif" type="file" multiple accept=".pdf,.csv,.txt,.xlsx,image/*"></label>
+    <div class="row" style="align-items:flex-end;gap:8px"><textarea id="aim" class="inp" rows="2" style="flex:1" placeholder="Type a message, e.g. Here's today's count from the receiver"></textarea>
+      <button class="btn primary" id="aisend">Send</button></div>
+    <div class="err" id="aie"></div>
+    <div id="aiq"></div>
+    <div style="overflow-x:auto;max-height:40vh"><table id="aitbl"></table></div>
+    <p class="muted small" id="aicost"></p>
+    <div class="actions"><button class="btn primary" id="aigo" disabled>Create draft lot</button></div>`);
+  m.querySelector('.modal').style.maxWidth = '1200px';
+  // a click outside doesn't close it (that would lose the chat); Close asks first once there's a conversation
+  m.onclick = e => { if (e.target.dataset && e.target.dataset.close !== undefined && (!st.turns.length || confirm('Close this receiving chat? The conversation and rows will be lost (nothing was saved).'))) m.remove(); };
+  const q = s => m.querySelector(s);
+  const bubble = (who, html) => { const log = q('#aichat'); if (!st.turns.length && !log.dataset.used) log.innerHTML = ''; log.dataset.used = 1;
+    log.insertAdjacentHTML('beforeend', `<div data-who="${who}" style="margin:6px 0;${who === 'you' ? 'text-align:right' : ''}"><div style="display:inline-block;max-width:85%;text-align:left;padding:8px 12px;border-radius:10px;white-space:pre-wrap;background:${who === 'you' ? 'var(--warn-bg)' : 'var(--head)'}">${html}</div></div>`);
+    log.scrollTop = log.scrollHeight; };
   const v = x => x === null || x === undefined || x === '' ? '<span class="muted">—</span>' : esc(String(x));
   const usd = x => x === null || x === undefined ? '<span class="muted">—</span>' : '$' + Number(x).toFixed(2);
-  const flagged = r => r.note || r.not_on_invoice || (r.received_qty !== null && r.invoiced_qty !== null && r.received_qty !== r.invoiced_qty);
-  const m = modal(`<h2>AI read: check before making the draft lot</h2>
-    <p>${esc(d.summary || '')}</p>
-    <div class="grid">
-      <label class="f">Supplier${comboInput('as', 'supplier', typed.supplier || d.supplier || '')}</label>
-      <label class="f">Invoice #<input id="ai_i" class="inp" value="${esc(typed.invoice_no || d.invoice_no || '')}"></label>
-      <label class="f">Date received<input id="ai_d" class="inp" type="date" value="${esc(typed.date || '')}"></label></div>
-    ${qs.length ? `<div class="note warn" id="aiq"><b>${qs.length} thing${qs.length === 1 ? '' : 's'} to check</b><ul style="margin:6px 0 0 18px;padding:0">${qs.map(q => `<li>${esc(q)}</li>`).join('')}</ul></div>` : '<div class="note" id="aiq">AI found nothing to flag. Still check the counts and costs.</div>'}
-    <div style="overflow-x:auto;max-height:50vh"><table id="aitbl"><tr><th>#</th><th>Brand</th><th>Model #</th><th>Color</th><th>Size</th><th>UPC</th><th>Invoiced</th><th>Received</th><th>Unit cost</th><th>Retail</th><th>Bin</th><th>Flag</th></tr>
+  const draw = () => {
+    const rows = st.rows, sum = k => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+    const flagged = r => r.note || r.not_on_invoice || (r.received_qty !== null && r.invoiced_qty !== null && r.received_qty !== r.invoiced_qty);
+    q('#aiq').innerHTML = st.qs.length ? `<div class="note warn"><b>${st.qs.length} thing${st.qs.length === 1 ? '' : 's'} to check</b><ul style="margin:6px 0 0 18px;padding:0">${st.qs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+    q('#aitbl').innerHTML = rows.length ? `<tr><th>#</th><th>Brand</th><th>Model #</th><th>Color</th><th>Size</th><th>UPC</th><th>Invoiced</th><th>Received</th><th>Unit cost</th><th>Retail</th><th>Bin</th><th>Flag</th></tr>
       ${rows.map((r, i) => `<tr data-air="${i}"${flagged(r) ? ' style="background:var(--warn-bg)"' : ''}><td>${i + 1}</td><td>${v(r.brand)}</td><td>${v(r.model)}</td>
         <td>${v([r.color_code, r.color_name].filter(Boolean).join(' '))}</td><td>${v(r.lens_size)}</td><td class="mono">${v(r.upc)}</td><td>${v(r.invoiced_qty)}</td><td>${v(r.received_qty)}</td>
         <td class="mono">${r.not_on_invoice && r.unit_cost == null ? 'pending' : usd(r.unit_cost)}</td><td class="mono">${usd(r.retail)}</td><td>${v(r.bin)}</td>
-        <td class="small">${r.not_on_invoice ? '<b>Not on invoice</b> ' : ''}${esc(r.note || '')}</td></tr>`).join('') || '<tr><td colspan="12" class="muted">No rows found.</td></tr>'}
-      <tr><td></td><td colspan="5"><b>${rows.length} rows</b></td><td><b>${sum('invoiced_qty')}</b></td><td><b>${sum('received_qty')}</b></td><td colspan="4"></td></tr></table></div>
-    <p class="muted small">Read from ${esc(names.join(', ') || 'your note')}${d.usage ? ` · this read cost about $${Number(d.usage.cost_usd).toFixed(2)}` : ''}. Category, subcategory, weight and images aren't filled by AI: set them on the draft (Edit a column). Nothing changes stock until you click Confirm count on the lot.</p>
-    <div class="err" id="aie"></div><div class="actions"><button class="btn primary" id="aigo" ${rows.length ? '' : 'disabled'}>Create draft lot</button></div>`);
-  m.querySelector('.modal').style.maxWidth = '1200px';
-  m.querySelector('#aigo').onclick = async () => {
-    try {
-      const id = await rpc('tfd_receipt_create', { p_supplier: m.querySelector('#as').value.trim(), p_invoice_no: m.querySelector('#ai_i').value.trim(), p_date: m.querySelector('#ai_d').value || null,
-        p_lines: aiLines(rows), p_source_file: ('AI read: ' + (names.join(', ') || 'note')).slice(0, 200) });
-      m.remove(); location.hash = '#inventory/lots/' + id;
-      if (qs.length) setTimeout(() => toast('Draft lot made. Remember the ' + qs.length + ' thing' + (qs.length === 1 ? '' : 's') + ' AI flagged.'), 400);
-    } catch (e) { m.querySelector('#aie').textContent = e.message; }
+        <td class="small">${r.not_on_invoice ? '<b>Not on invoice</b> ' : ''}${esc(r.note || '')}</td></tr>`).join('')}
+      <tr><td></td><td colspan="5"><b>${rows.length} rows</b></td><td><b>${rows.some(r => r.invoiced_qty != null) ? sum('invoiced_qty') : ''}</b></td><td><b>${sum('received_qty')}</b></td><td colspan="4"></td></tr>` : '';
+    q('#aicost').textContent = st.turns.length ? `AI cost for this chat so far: about $${st.cost.toFixed(2)}. Category, subcategory, weight and images aren't filled by AI: set them on the draft (Edit a column).` : '';
+    q('#aigo').disabled = !rows.length || st.busy;
   };
+  const send = async () => {
+    if (st.busy) return;
+    const text = q('#aim').value.trim(), picked = [...q('#aif').files];
+    q('#aie').textContent = '';
+    if (!text && !picked.length) { q('#aie').textContent = "Attach the receiver's count or the invoice, or type a message."; return; }
+    st.busy = true; q('#aisend').disabled = true; q('#aisend').textContent = 'Thinking…'; draw();
+    let turn;
+    try {
+      turn = { role: 'user', text, files: [] };
+      for (const f of picked) turn.files.push(await aiFile(f));
+      bubble('you', esc(text) + (picked.length ? `<div class="muted small">📎 ${esc(picked.map(f => f.name).join(', '))}</div>` : ''));
+      st.turns.push(turn);
+      const d = await aiCall('ai-lot-reader', { turns: st.turns });
+      st.turns.push({ role: 'assistant', content: d.assistant_content });
+      st.rows = Array.isArray(d.rows) ? d.rows : st.rows; st.qs = Array.isArray(d.questions) ? d.questions : [];
+      st.cost += d.usage ? Number(d.usage.cost_usd) || 0 : 0; st.names.push(...picked.map(f => f.name));
+      if (!q('#as').value.trim() && d.supplier) q('#as').value = d.supplier;
+      if (!q('#ai_i').value.trim() && d.invoice_no) q('#ai_i').value = d.invoice_no;
+      bubble('ai', esc(d.reply || 'Done.'));
+      q('#aim').value = ''; q('#aif').value = '';
+    } catch (e) {
+      if (turn && st.turns[st.turns.length - 1] === turn) { st.turns.pop(); const last = q('#aichat').lastElementChild; if (last && last.dataset.who === 'you') last.remove(); }
+      q('#aie').textContent = e.message;
+    } finally { st.busy = false; q('#aisend').disabled = false; q('#aisend').textContent = 'Send'; draw(); }
+  };
+  q('#aisend').onclick = send;
+  q('#aim').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+  q('#aigo').onclick = async () => {
+    try {
+      const id = await rpc('tfd_receipt_create', { p_supplier: q('#as').value.trim(), p_invoice_no: q('#ai_i').value.trim(), p_date: q('#ai_d').value || null,
+        p_lines: aiLines(st.rows), p_source_file: ('AI receiving chat: ' + (st.names.join(', ') || 'typed in')).slice(0, 200) });
+      const open = st.qs.length;
+      m.remove(); location.hash = '#inventory/lots/' + id;
+      if (open) setTimeout(() => toast('Draft lot made. ' + open + ' thing' + (open === 1 ? ' was' : 's were') + ' still open in the chat: check ' + (open === 1 ? 'it' : 'them') + ' on the lot.'), 400);
+    } catch (e) { q('#aie').textContent = e.message; }
+  };
+  draw();
 }
 
 // [key, header, type, required-key, width]

@@ -72,17 +72,20 @@ async function supabase(req, res, url) {
     const chunks = []; for await (const c of req) chunks.push(c); FILES.set(p.replace(/^\/storage\/v1\/object\/(lot-photos|show-files|pack-photos)\//, ''), Buffer.concat(chunks));
     return json(res, 200, { Key: p });
   }
-  if (p === '/functions/v1/ai-lot-reader') {   // stand-in for the AI Edge Function: admin check, then a canned answer (no real AI call)
+  if (p === '/functions/v1/ai-lot-reader') {   // stand-in for the AI Edge Function: admin check, then canned answers by turn (no real AI call)
     const t = bearer(req); const ok = sql('select tfd_is_admin()', 'authenticated', t);
     if (!ok.ok || ok.out !== 't') return json(res, 403, { error: 'Admins only' });
     const b = await body(req); AI_LAST = b;
-    return json(res, 200, globalThis.AI_REPLY || { supplier: 'Test Optics', invoice_no: 'AI-1', date: '2026-12-20', summary: '2 products invoiced (4 units), 3 received, plus 1 extra.',
-      questions: ['RB-T1 black: invoiced 3, received 2.', 'Invoice shows $12.00 freight, not added to unit cost.'],
-      rows: [
-        { brand: 'Testbrand', upc: '0012345000017', model: 'RB-T1', color_code: '901', color_name: 'Black', lens_size: '50', invoiced_qty: 3, received_qty: 2, unit_cost: 40.5, retail: 150, bin: 'q-01', specs: null, not_on_invoice: false, note: 'count differs: invoiced 3, received 2' },
-        { brand: 'Testbrand', upc: '0012345000024', model: 'RB-T2', color_code: '002', color_name: 'Tortoise', lens_size: '52', invoiced_qty: 1, received_qty: 1, unit_cost: 55, retail: null, bin: 'Q-01', specs: null, not_on_invoice: false, note: null },
-        { brand: 'Otherbrand', upc: '0099999000011', model: 'OB-9', color_code: '1', color_name: 'Gold', lens_size: '55', invoiced_qty: 0, received_qty: 1, unit_cost: null, retail: null, bin: 'Q-01', specs: null, not_on_invoice: true, note: 'not on invoice' }],
-      usage: { input_tokens: 9000, output_tokens: 1500, cost_usd: 0.07 }, model: 'claude-opus-5-5' });
+    const turns = b.turns || [];
+    if (!turns.length || turns[turns.length - 1].role !== 'user') return json(res, 400, { error: 'Nothing to answer.' });
+    const row = (o) => ({ brand: 'Testbrand', upc: null, model: null, color_code: null, color_name: null, lens_size: null, invoiced_qty: null, received_qty: null, unit_cost: null, retail: null, bin: null, specs: null, not_on_invoice: false, note: null, ...o });
+    const r1 = row({ upc: '0012345000017', model: 'RB-T1', color_code: '901', color_name: 'Black', lens_size: '50', received_qty: 2, unit_cost: 40.5, bin: 'q-01' });
+    const r2 = row({ upc: '0012345000024', model: 'RB-T2', color_code: '002', color_name: 'Tortoise', lens_size: '52', received_qty: 1, unit_cost: 55 });
+    const r3 = row({ brand: 'Otherbrand', upc: '123456789012', model: 'OB-9', color_name: 'Gold', received_qty: 1, note: 'no cost on the sheet' });
+    const out = turns.length === 1
+      ? { reply: 'I read the count sheet: 3 products, 4 units. OB-9 has no cost.', supplier: null, invoice_no: null, rows: [r1, r2, r3], questions: ['OB-9 Gold has no unit cost on the sheet.'] }
+      : { reply: 'Done: OB-9 cost is now $30.00 and the supplier is Test Optics.', supplier: 'Test Optics', invoice_no: null, rows: [r1, r2, { ...r3, unit_cost: 30, note: null }], questions: [] };
+    return json(res, 200, { ...out, usage: { input_tokens: 9000, output_tokens: 1500, cost_usd: 0.07 }, model: 'claude-opus-5-5', assistant_content: [{ type: 'text', text: JSON.stringify(out) }] });
   }
   if (p === '/functions/v1/_last') return json(res, 200, AI_LAST);
   if (p.startsWith('/rest/v1/rpc/')) {
