@@ -294,6 +294,15 @@ async function aiCall(fn, payload) {
   if (!r.ok) throw new Error(d.error || d.message || 'The AI failed (' + r.status + ')');
   return d;
 }
+// the AI sends every row value as text ("" = blank; 0035 schema has no nullable fields): back to numbers / nulls here
+function aiNorm(r) {
+  const t = v => v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim();
+  const n = v => { const x = t(v); if (x === null) return null; const y = Number(x.replace(/[$,]/g, '')); return Number.isFinite(y) ? y : null; };
+  const i = v => { const y = n(v); return y !== null && Number.isInteger(y) && y >= 0 ? y : null; };
+  return { ...r, brand: t(r.brand), upc: t(r.upc), model: t(r.model), color_code: t(r.color_code), color_name: t(r.color_name), lens_size: t(r.lens_size),
+    invoiced_qty: i(r.invoiced_qty), received_qty: i(r.received_qty), unit_cost: n(r.unit_cost), retail: n(r.retail), bin: t(r.bin), specs: t(r.specs),
+    category: t(r.category), subcategory: t(r.subcategory), weight_oz: n(r.weight_oz), image_url: t(r.image_url), not_on_invoice: !!r.not_on_invoice, note: t(r.note) };
+}
 function aiLines(rows) {
   const cents = v => v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Math.round(Number(v) * 100);
   const txt = v => v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim();
@@ -361,10 +370,10 @@ function aiReceive(typed) {
       st.turns.push(turn);
       const d = await aiCall('ai-lot-reader', { turns: st.turns });
       st.turns.push({ role: 'assistant', content: d.assistant_content });
-      st.rows = Array.isArray(d.rows) ? d.rows : st.rows; st.qs = Array.isArray(d.questions) ? d.questions : [];
+      st.rows = Array.isArray(d.rows) ? d.rows.map(aiNorm) : st.rows; st.qs = Array.isArray(d.questions) ? d.questions : [];
       st.cost += d.usage ? Number(d.usage.cost_usd) || 0 : 0; st.names.push(...picked.map(f => f.name));
-      if (!q('#as').value.trim() && d.supplier) q('#as').value = d.supplier;
-      if (!q('#ai_i').value.trim() && d.invoice_no) q('#ai_i').value = d.invoice_no;
+      if (!q('#as').value.trim() && String(d.supplier || '').trim()) q('#as').value = String(d.supplier).trim();
+      if (!q('#ai_i').value.trim() && String(d.invoice_no || '').trim()) q('#ai_i').value = String(d.invoice_no).trim();
       bubble('ai', esc(d.reply || 'Done.'));
       q('#aim').value = ''; q('#aif').value = '';
     } catch (e) {

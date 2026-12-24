@@ -84,7 +84,7 @@ async function supabase(req, res, url) {
     const r3 = row({ brand: 'Otherbrand', upc: '123456789012', model: 'OB-9', color_name: 'Gold', received_qty: 1, note: 'no cost on the sheet' });
     const out = turns.length === 1
       ? { reply: 'I read the count sheet: 3 products, 4 units. OB-9 has no cost.', supplier: null, invoice_no: null, rows: [r1, r2, r3], questions: ['OB-9 Gold has no unit cost on the sheet.'] }
-      : { reply: 'Done: OB-9 cost is now $30.00 and the supplier is Test Optics.', supplier: 'Test Optics', invoice_no: null, rows: [r1, r2, { ...r3, unit_cost: 30, note: null, category: 'AI Cat', weight_oz: 2.5 }], questions: [] };
+      : { reply: 'Done: OB-9 cost is now $30.00 and the supplier is Test Optics.', supplier: 'Test Optics', invoice_no: null, rows: [r1, r2, { ...r3, unit_cost: '30', received_qty: '1', invoiced_qty: '', note: '', category: 'AI Cat', weight_oz: '2.5', retail: '' }], questions: [] };
     return json(res, 200, { ...out, usage: { input_tokens: 9000, output_tokens: 1500, cost_usd: 0.07 }, model: 'claude-opus-5-5', assistant_content: [{ type: 'text', text: JSON.stringify(out) }] });
   }
   if (p === '/functions/v1/_last') return json(res, 200, AI_LAST);
