@@ -7,7 +7,7 @@ const { execFileSync } = require('node:child_process'); const crypto = require('
 const [SOCK, DB, PORT] = process.argv.slice(2);
 const WEB = path.resolve(__dirname, '../..');
 const SERVICE = 'sb_secret_test', ANON = 'sb_publishable_test';
-const passwords = new Map(); const FILES = new Map(); // email -> {id, password}
+let AI_LAST = null; const passwords = new Map(); const FILES = new Map(); // email -> {id, password}
 
 function sql(q, role, sub) {
   const pre = [role ? `set role ${role};` : '', sub ? `select set_config('request.jwt.claim.sub', '${sub}', false) \\g /dev/null` : ''].join('\n');
@@ -72,6 +72,19 @@ async function supabase(req, res, url) {
     const chunks = []; for await (const c of req) chunks.push(c); FILES.set(p.replace(/^\/storage\/v1\/object\/(lot-photos|show-files|pack-photos)\//, ''), Buffer.concat(chunks));
     return json(res, 200, { Key: p });
   }
+  if (p === '/functions/v1/ai-lot-reader') {   // stand-in for the AI Edge Function: admin check, then a canned answer (no real AI call)
+    const t = bearer(req); const ok = sql('select tfd_is_admin()', 'authenticated', t);
+    if (!ok.ok || ok.out !== 't') return json(res, 403, { error: 'Admins only' });
+    const b = await body(req); AI_LAST = b;
+    return json(res, 200, globalThis.AI_REPLY || { supplier: 'Test Optics', invoice_no: 'AI-1', date: '2026-12-20', summary: '2 products invoiced (4 units), 3 received, plus 1 extra.',
+      questions: ['RB-T1 black: invoiced 3, received 2.', 'Invoice shows $12.00 freight, not added to unit cost.'],
+      rows: [
+        { brand: 'Testbrand', upc: '0012345000017', model: 'RB-T1', color_code: '901', color_name: 'Black', lens_size: '50', invoiced_qty: 3, received_qty: 2, unit_cost: 40.5, retail: 150, bin: 'q-01', specs: null, not_on_invoice: false, note: 'count differs: invoiced 3, received 2' },
+        { brand: 'Testbrand', upc: '0012345000024', model: 'RB-T2', color_code: '002', color_name: 'Tortoise', lens_size: '52', invoiced_qty: 1, received_qty: 1, unit_cost: 55, retail: null, bin: 'Q-01', specs: null, not_on_invoice: false, note: null },
+        { brand: 'Otherbrand', upc: '0099999000011', model: 'OB-9', color_code: '1', color_name: 'Gold', lens_size: '55', invoiced_qty: 0, received_qty: 1, unit_cost: null, retail: null, bin: 'Q-01', specs: null, not_on_invoice: true, note: 'not on invoice' }],
+      usage: { input_tokens: 9000, output_tokens: 1500, cost_usd: 0.07 }, model: 'claude-opus-5-5' });
+  }
+  if (p === '/functions/v1/_last') return json(res, 200, AI_LAST);
   if (p.startsWith('/rest/v1/rpc/')) {
     const fn = p.split('/').pop(); const b = await body(req); const t = bearer(req);
     const role = t === SERVICE ? 'service_role' : t === ANON ? 'anon' : 'authenticated';

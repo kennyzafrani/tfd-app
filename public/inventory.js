@@ -196,7 +196,13 @@ async function invLots(el) {
       <label class="f">Date received<input id="rd" class="inp" type="date" value="${new Date().toLocaleDateString('en-CA')}"></label></div>
       <label class="f" style="margin-top:12px">TFD template CSV (leave empty to type the rows in yourself)<input id="rf" type="file" accept=".csv"></label>
       <p class="muted small">The lot is named Supplier · Invoice # · Date automatically. You can rename it.</p>
-      <div class="err" id="re"></div><div class="actions"><button class="btn primary" id="rgo">Create lot</button></div>`);
+      <div class="err" id="re"></div><div class="actions"><button class="btn primary" id="rgo">Create lot</button></div>
+      <div class="panel" style="margin-top:14px"><h3 style="margin-top:0">Or let AI read it</h3>
+        <p class="muted small">Attach the invoice and your receiver's count (PDF, photos or CSV, up to 10 files). Type anything else, like what was missing or extra. AI fills the rows; you check them before the draft lot is made, and nothing changes stock until you confirm the count.</p>
+        <label class="f">Files<input id="raf" type="file" multiple accept=".pdf,.csv,.txt,image/*"></label>
+        <label class="f">Note (optional)<textarea id="ran" class="inp" rows="3" placeholder="e.g. Receiver says 2 of the RB2140 black were missing, and 1 extra Gucci came that isn't on the invoice"></textarea></label>
+        <div class="err" id="rae"></div><div class="actions"><button class="btn primary" id="rai">Read with AI</button></div></div>`);
+    m.querySelector('#rai').onclick = () => aiReadLot(m);
     m.querySelector('#rgo').onclick = async () => {
       try {
         let lines = [], meta = {}, fname = null;
@@ -209,6 +215,94 @@ async function invLots(el) {
     };
   };
   draw();
+}
+
+// ---------------------------------------------------------------- AI lot reader (Supabase Edge Function ai-lot-reader)
+// Sends the files to the server, which asks Claude for lot rows. Nothing is saved until "Create draft lot".
+const AI_IMG_MAX = 2000;   // longest side in px; smaller photos read just as well, cost less and upload faster
+const b64 = buf => { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+async function aiFile(f) {
+  const n = f.name.toLowerCase();
+  if (f.type === 'application/pdf' || n.endsWith('.pdf')) return { name: f.name, media_type: 'application/pdf', data: b64(await f.arrayBuffer()) };
+  if (/\.(csv|txt|tsv)$/.test(n) || /^text\//.test(f.type)) return { name: f.name, media_type: 'text/plain', text: await f.text() };
+  if (/\.(xlsx|xls|numbers)$/.test(n)) throw new Error(f.name + ': save the spreadsheet as CSV or PDF first');
+  if (f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|heif)$/.test(n)) {
+    try {
+      const bmp = await createImageBitmap(f);
+      const k = Math.min(1, AI_IMG_MAX / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+      return { name: f.name, media_type: 'image/jpeg', data: b64(await blob.arrayBuffer()) };
+    } catch {
+      if (/^image\/(jpeg|png|gif|webp)$/.test(f.type)) return { name: f.name, media_type: f.type, data: b64(await f.arrayBuffer()) };
+      throw new Error(f.name + ": this photo type can't be opened here. Take a screenshot of it or save it as JPG");
+    }
+  }
+  throw new Error(f.name + ": this file type can't be read. Use PDF, a photo, or CSV");
+}
+async function aiCall(fn, payload) {
+  const t = await token();
+  if (!t) throw new Error('Please sign in again');
+  const r = await fetch(`${CFG.url}/functions/v1/${fn}`, { method: 'POST', headers: { apikey: CFG.anonKey, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 404) throw new Error("The AI reader isn't set up on the server yet");
+  if (!r.ok) throw new Error(d.error || d.message || 'The AI reader failed (' + r.status + ')');
+  return d;
+}
+async function aiReadLot(m) {
+  const btn = m.querySelector('#rai'), err = m.querySelector('#rae');
+  const files = [...m.querySelector('#raf').files], note = m.querySelector('#ran').value.trim();
+  err.textContent = '';
+  if (!files.length && !note) { err.textContent = "Attach the invoice (and the receiver's count if you have it)."; return; }
+  if (files.length > 10) { err.textContent = 'Up to 10 files at a time.'; return; }
+  const typed = { supplier: m.querySelector('#rs').value.trim(), invoice_no: m.querySelector('#ri').value.trim(), date: m.querySelector('#rd').value };
+  btn.disabled = true; btn.textContent = 'Reading… (about a minute)';
+  try {
+    const payload = { files: [], note };
+    for (const f of files) payload.files.push(await aiFile(f));
+    const d = await aiCall('ai-lot-reader', payload);
+    m.remove();
+    aiReview(d, files.map(f => f.name), typed);
+  } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Read with AI'; }
+}
+function aiLines(rows) {
+  const cents = v => v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Math.round(Number(v) * 100);
+  const txt = v => v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim();
+  return rows.map(r => ({ brand: txt(r.brand), upc: txt(r.upc), model: txt(r.model), color_code: txt(r.color_code), color_name: txt(r.color_name), lens_size: txt(r.lens_size),
+    invoiced_qty: r.invoiced_qty ?? null, received_qty: r.received_qty ?? null, unit_cost_cents: cents(r.unit_cost), retail_cents: cents(r.retail),
+    bin_code: txt(r.bin) ? txt(r.bin).toUpperCase() : null, specs: txt(r.specs), not_on_invoice: !!r.not_on_invoice }));
+}
+function aiReview(d, names, typed) {
+  const rows = Array.isArray(d.rows) ? d.rows : [], qs = Array.isArray(d.questions) ? d.questions : [];
+  const sum = k => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const v = x => x === null || x === undefined || x === '' ? '<span class="muted">—</span>' : esc(String(x));
+  const usd = x => x === null || x === undefined ? '<span class="muted">—</span>' : '$' + Number(x).toFixed(2);
+  const flagged = r => r.note || r.not_on_invoice || (r.received_qty !== null && r.invoiced_qty !== null && r.received_qty !== r.invoiced_qty);
+  const m = modal(`<h2>AI read: check before making the draft lot</h2>
+    <p>${esc(d.summary || '')}</p>
+    <div class="grid">
+      <label class="f">Supplier${comboInput('as', 'supplier', typed.supplier || d.supplier || '')}</label>
+      <label class="f">Invoice #<input id="ai_i" class="inp" value="${esc(typed.invoice_no || d.invoice_no || '')}"></label>
+      <label class="f">Date received<input id="ai_d" class="inp" type="date" value="${esc(typed.date || '')}"></label></div>
+    ${qs.length ? `<div class="note warn" id="aiq"><b>${qs.length} thing${qs.length === 1 ? '' : 's'} to check</b><ul style="margin:6px 0 0 18px;padding:0">${qs.map(q => `<li>${esc(q)}</li>`).join('')}</ul></div>` : '<div class="note" id="aiq">AI found nothing to flag. Still check the counts and costs.</div>'}
+    <div style="overflow-x:auto;max-height:50vh"><table id="aitbl"><tr><th>#</th><th>Brand</th><th>Model #</th><th>Color</th><th>Size</th><th>UPC</th><th>Invoiced</th><th>Received</th><th>Unit cost</th><th>Retail</th><th>Bin</th><th>Flag</th></tr>
+      ${rows.map((r, i) => `<tr data-air="${i}"${flagged(r) ? ' style="background:var(--warn-bg)"' : ''}><td>${i + 1}</td><td>${v(r.brand)}</td><td>${v(r.model)}</td>
+        <td>${v([r.color_code, r.color_name].filter(Boolean).join(' '))}</td><td>${v(r.lens_size)}</td><td class="mono">${v(r.upc)}</td><td>${v(r.invoiced_qty)}</td><td>${v(r.received_qty)}</td>
+        <td class="mono">${r.not_on_invoice && r.unit_cost == null ? 'pending' : usd(r.unit_cost)}</td><td class="mono">${usd(r.retail)}</td><td>${v(r.bin)}</td>
+        <td class="small">${r.not_on_invoice ? '<b>Not on invoice</b> ' : ''}${esc(r.note || '')}</td></tr>`).join('') || '<tr><td colspan="12" class="muted">No rows found.</td></tr>'}
+      <tr><td></td><td colspan="5"><b>${rows.length} rows</b></td><td><b>${sum('invoiced_qty')}</b></td><td><b>${sum('received_qty')}</b></td><td colspan="4"></td></tr></table></div>
+    <p class="muted small">Read from ${esc(names.join(', ') || 'your note')}${d.usage ? ` · this read cost about $${Number(d.usage.cost_usd).toFixed(2)}` : ''}. Category, subcategory, weight and images aren't filled by AI: set them on the draft (Edit a column). Nothing changes stock until you click Confirm count on the lot.</p>
+    <div class="err" id="aie"></div><div class="actions"><button class="btn primary" id="aigo" ${rows.length ? '' : 'disabled'}>Create draft lot</button></div>`);
+  m.querySelector('.modal').style.maxWidth = '1200px';
+  m.querySelector('#aigo').onclick = async () => {
+    try {
+      const id = await rpc('tfd_receipt_create', { p_supplier: m.querySelector('#as').value.trim(), p_invoice_no: m.querySelector('#ai_i').value.trim(), p_date: m.querySelector('#ai_d').value || null,
+        p_lines: aiLines(rows), p_source_file: ('AI read: ' + (names.join(', ') || 'note')).slice(0, 200) });
+      m.remove(); location.hash = '#inventory/lots/' + id;
+      if (qs.length) setTimeout(() => toast('Draft lot made. Remember the ' + qs.length + ' thing' + (qs.length === 1 ? '' : 's') + ' AI flagged.'), 400);
+    } catch (e) { m.querySelector('#aie').textContent = e.message; }
+  };
 }
 
 // [key, header, type, required-key, width]

@@ -54,6 +54,7 @@ that number only (never by time).
 |---|---|---|
 | Website `public/` | Netlify, **auto-deploys on push to `main`** | Vanilla JS: app.js, inventory.js, shows.js, showimport.js, dashboard.js, fulfillment.js, payroll.js, ledger.js |
 | Server functions `netlify/functions/` | Netlify | Creating logins / passwords (uses the service key) |
+| Edge Functions `supabase/functions/` | Supabase (Kenny pastes them in Dashboard → Edge Functions; the MCP can't deploy from a thread) | `ai-lot-reader`: invoice/receiver files → lot rows via Claude Opus 5.5 (secret `ANTHROPIC_API_KEY`); `whatnot-probe` |
 | Database `supabase/migrations/` | Supabase project **`exnrypmhuphuwfmdrtdz`** (free plan; Pro coming) | All data + every rule |
 
 - Live site: https://theframedropops.netlify.app · Repo: `kennyzafrani/tfd-app` (private).
@@ -115,7 +116,7 @@ Afterward reset sequences to `max(id)` (or 1 if empty) — Kenny wants clean ids
 - `bash supabase/test/run_db.sh` → fresh DB, every migration in order with its phase test, then a
   safe-update lint. Must print **ALL DATABASE TESTS PASSED**.
 - `bash supabase/test/run_e2e.sh` → Playwright browser tests against `test/fake_supabase.js` on :8899:
-  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot e2e_weight e2e_subst e2e_extra e2e_dbl`. Must print **ALL BROWSER TESTS PASSED**.
+  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot e2e_weight e2e_subst e2e_extra e2e_dbl e2e_ai`. Must print **ALL BROWSER TESTS PASSED**.
 - `headers.json` holds the real TikTok (63) and Whatnot (22) CSV header rows (headers only, no data).
 - Tests use synthetic data only. Beauty Benders sample files were format reference only — never use BB data.
 
@@ -161,6 +162,9 @@ user. Full steps are in the Operator Manual. Summary:
    held/sold units never move; lowering a live platform's qty happens before handing units over. TikTok
    share is internal only (stock is never uploaded to TikTok). Kenny goes live on one channel at a time for now.
 3. **AI features** (Kenny will create an Anthropic API key later and store it himself; budget < $50/mo is fine):
+   **Built Dec 24: invoice reader** (New lot → "Or let AI read it": PDF/photos/CSV + note → Edge Function
+   `ai-lot-reader` → review screen → "Create draft lot" via `tfd_receipt_create`; saves nothing itself; admins only;
+   Kenny's cap $100/mo in the Claude Console; plan doc https://claude.ai/artifact/XEjDGTwvsMfAPJqRpWaJhh).
    (1) in-app help assistant that knows the manual/spec — **role-scoped: streamer's assistant never sees cost
    or pay**; (2) invoice reader (PDF/photo → receiving rows; receiver still counts); (3) "ask your numbers" for
    admins; (4) post-import show recap; (5) supplier claim email draft; (6) listing text. **No AI images ever** —
