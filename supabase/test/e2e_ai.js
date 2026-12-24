@@ -48,7 +48,9 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   let last = await lastCall();
   ok(last.turns.length === 1 && last.turns[0].files[0].media_type === 'text/plain', 'Excel sent as text');
   ok(last.turns[0].files[0].text.includes('0012345000017') && last.turns[0].files[0].text.includes('"RB-T2 002 52 Tortoise, ""Havana"""'), 'UPC zeros kept; commas and quotes escaped');
-  ok(last.turns[0].text === "Here's today's count from the receiver", 'message sent');
+  ok(last.turns[0].text.startsWith("Here's today's count from the receiver\n\n[App] I loaded receiver_count_sample.xlsx myself") && last.turns[0].text.includes('rows #1–#3 (3 rows, 4 units)'), 'message sent with the app note: ' + last.turns[0].text.slice(0, 160));
+  ok(last.turns[0].files[0].text.startsWith('#,brand,upc,model,received_qty,unit_cost\n1,'), 'AI gets the numbered copy of the rows as loaded');
+  ok((await page.textContent('#aichat')).includes('Loaded receiver_count_sample.xlsx: 3 rows, 4 units'), 'app says what it loaded');
   ok((await page.textContent('#aichat')).includes('3 products, 4 units'), 'AI reply shows in the chat');
   ok(await page.locator('#aitbl tr[data-air]').count() === 3, '3 rows shown');
   ok((await page.textContent('#aiq')).includes('OB-9 Gold has no unit cost'), 'open question shown');
@@ -61,7 +63,7 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   last = await lastCall();
   ok(last.turns.length === 3 && last.turns[1].role === 'assistant' && last.turns[1].content[0].type === 'text', 'the earlier AI answer is sent back unchanged');
   ok(last.turns[0].files.length === 1 && last.turns[2].files.length === 0, 'files sent with the turn they were attached to');
-  ok((await page.textContent('#aitbl tr[data-air="2"]')).includes('$30.00'), 'row updated from the chat');
+  ok((await page.textContent('#aitbl tr[data-air="3"]')).includes('$30.00'), 'row updated from the chat');
   ok((await page.textContent('#aiq')) === '', 'answered question is gone');
   ok(await page.inputValue('#as') === 'Test Optics', 'supplier filled from the chat');
   ok((await page.textContent('#aicost')).includes('$0.14'), 'running AI cost shown');
@@ -90,11 +92,11 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   await page.setInputFiles('#aif', [path.join(FIX, 'receiver_count_sample.xlsx')]);
   await page.fill('#aim', 'New count'); await page.click('#aisend'); await page.waitForSelector('#aitbl tr[data-air]');
   last = await lastCall();
-  ok(last.turns[0].text.includes('1. Test rule A: brand names in capitals\n2. Test rule B: sizes are always in mm') && last.turns[0].text.endsWith('\n\nNew count'), 'rules go with the first message');
+  ok(last.turns[0].text.includes('1. Test rule A: brand names in capitals\n2. Test rule B: sizes are always in mm') && last.turns[0].text.includes('\n\nNew count\n\n[App] I loaded'), 'rules go with the first message');
   ok(!(await page.textContent('#aichat')).includes('Test rule A'), 'rules not shown as a chat bubble');
   await page.fill('#aim', 'OB-9 cost is 30'); await page.click('#aisend'); await page.waitForFunction(() => document.querySelectorAll('#aichat [data-who="ai"]').length === 2);
   last = await lastCall();
-  ok(last.turns.length === 3 && last.turns[0].text.includes('Test rule A') && last.turns[2].text === 'OB-9 cost is 30', 'first message resent unchanged; later messages have no rules');
+  ok(last.turns.length === 3 && last.turns[0].text.includes('Test rule A') && last.turns[2].text.startsWith('OB-9 cost is 30\n\n[App] The lot now has 6 rows') === false && last.turns[2].text.startsWith('OB-9 cost is 30\n\n[App]'), 'first message resent unchanged; later messages have no rules');
 
   // lot defaults (Settings → Inventory) fill blank cells on the draft
   const chatRows = await page.locator('#aitbl tr[data-air]').count();

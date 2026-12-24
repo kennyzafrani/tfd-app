@@ -13,7 +13,7 @@ import Anthropic from 'npm:@anthropic-ai/sdk@1.25.0';
 const MODEL = 'claude-opus-5-5';
 // USD per token, Claude Opus 5.5 list price (Nov 2026): input $4/M, output $20/M; cache writes 1.25x, cache reads $0.20/M
 const PRICE_IN = 4 / 1e6, PRICE_OUT = 20 / 1e6, PRICE_CW = 5 / 1e6, PRICE_CR = 0.2 / 1e6;
-const MAX_FILES = 10, MAX_BYTES = 25 * 1024 * 1024, MAX_TURNS = 40;
+const MAX_FILES = 10, MAX_BYTES = 25 * 1024 * 1024, MAX_TURNS = 200, MAX_TEXT_FILE = 1500000;
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -24,23 +24,25 @@ const reply = (status: number, body: unknown) => new Response(JSON.stringify(bod
 
 // Structured-output limits on Claude Opus 5.5 (docs: structured-outputs/earlier-models#complexity-limits): at most 16 parameters
 // with union types (anyOf / type arrays, which includes "string or null") and 24 optional parameters per request.
-// So: NO unions and NO optional fields. Every value is a plain string ("" = blank; numbers as digits) except not_on_invoice;
+// So: NO unions and NO optional fields. Every value is a plain string ("" = blank; numbers as digits) except not_on_invoice / more;
 // the website turns them back into numbers / blanks. Union params: 0 of 16. Optional params: 0 of 24.
+// Big lots (Dec 24): the website keeps the rows (and loads spreadsheets itself); the answer carries only CHANGES (set / add /
+// remove by row #), at most ~150 row changes per answer, with more=true when there's more (the website then says "continue").
 const str = { type: 'string' };
-const ROW_FIELDS = {
-  brand: str, upc: str, model: str, color_code: str, color_name: str, lens_size: str,
-  invoiced_qty: str, received_qty: str, unit_cost: str, retail: str, bin: str, specs: str,
-  category: str, subcategory: str, weight_oz: str, image_url: str,
-  not_on_invoice: { type: 'boolean' }, note: str,
-};
+const FIELDS = ['brand', 'upc', 'model', 'color_code', 'color_name', 'lens_size', 'invoiced_qty', 'received_qty', 'unit_cost', 'retail', 'bin', 'specs',
+  'category', 'subcategory', 'weight_oz', 'image_url', 'not_on_invoice', 'note'];
+const ROW_FIELDS: Record<string, unknown> = Object.fromEntries(FIELDS.map((f) => [f, f === 'not_on_invoice' ? { type: 'boolean' } : str]));
 const SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['reply', 'supplier', 'invoice_no', 'rows', 'questions'],
+  required: ['reply', 'supplier', 'invoice_no', 'questions', 'set', 'add', 'remove', 'more'],
   properties: {
-    reply: { type: 'string' },
-    supplier: str, invoice_no: str,
-    rows: { type: 'array', items: { type: 'object', additionalProperties: false, required: Object.keys(ROW_FIELDS), properties: ROW_FIELDS } },
-    questions: { type: 'array', items: { type: 'string' } },
+    reply: str, supplier: str, invoice_no: str,
+    questions: { type: 'array', items: str },
+    set: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['rows', 'field', 'value'],
+      properties: { rows: { type: 'array', items: { type: 'integer' } }, field: { type: 'string', enum: FIELDS }, value: str } } },
+    add: { type: 'array', items: { type: 'object', additionalProperties: false, required: FIELDS, properties: ROW_FIELDS } },
+    remove: { type: 'array', items: { type: 'integer' } },
+    more: { type: 'boolean' },
   },
 };
 
@@ -49,12 +51,17 @@ You talk with an admin (usually Kenny) who is receiving a shipment, and you keep
 The admin attaches documents (the receiver's count sheet, the supplier invoice, photos) and types corrections.
 Nothing you write is saved until the admin clicks "Create draft lot", and nothing changes stock until they confirm the count later.
 
-Every answer has:
+The app keeps the lot rows; each row has a number (#). When the admin attaches a spreadsheet with lot columns (the TFD count sheet, the lot template, an invoice CSV), the app loads it itself, exactly as it is, and tells you the row numbers in an [App] note; the attached copy shows those rows with their #. You never resend the rows. You answer with changes only:
 - reply: what you'd say back in the chat. Short, plain words, no jargon. Say what you did or changed and ask what you need. Use numbers.
-- rows: the COMPLETE current list of rows (all of them, every time, not just changes).
 - supplier, invoice_no: if known, else blank.
 - questions: the open issues that still need the admin, one short sentence each. Drop a question once it's answered. Empty if none.
-Every row value is text, except not_on_invoice (true/false). "Blank" means an empty string "". Write numbers as plain digits with no $ or commas: quantities as whole numbers (e.g. 3), money in dollars (e.g. 40.5), weight in ounces (e.g. 1.5).
+- set: changes to rows: {rows: [row #s], field, value}. Puts value into that field of every listed row. Put all rows that get the same value in one entry (e.g. every row of one brand). rows [0] means every row in the lot. value "" makes it blank; not_on_invoice takes "true" or "false".
+- add: new rows (every field), e.g. items only on the invoice, or all rows when the lot comes only from a PDF or photo. The app numbers them from the "New rows you add get #N onward" in its last note, in the order you list them.
+- remove: row #s to delete. Only when the admin asks, or after the admin agrees (e.g. two rows that are the same product).
+- more: true when there are more changes to make than fit in this answer. Keep each answer short enough to finish fast: at most about 1,000 row #s across all set entries, 300 set entries, and 150 added rows. If there's more, stop there, set more to true and say in reply what's done and what's left; the app will say "continue". false when you're done.
+The app applies set, then add, then remove. Rows loaded from a spreadsheet are exactly what the admin wants unless they say otherwise: don't change them on your own, except to split "Model / Name" when that's clearly needed (see below) and to flag problems in questions.
+Messages that start with [App] come from the app, not the admin: row numbers, totals, and anything it couldn't apply from your last answer. Trust its totals.
+Every value is text, except not_on_invoice and more (true/false). "Blank" means an empty string "". Write numbers as plain digits with no $ or commas: quantities as whole numbers (e.g. 3), money in dollars (e.g. 40.5), weight in ounces (e.g. 1.5).
 
 Where the data comes from:
 - The receiver's count sheet (TFD template) has: Brand, Model / Name, UPC, Received Qty, Unit Cost. It may come alone, without an invoice. Then: received_qty and unit_cost come from the sheet, invoiced_qty is blank (not 0), and not_on_invoice is false. Don't keep asking for an invoice.
@@ -65,9 +72,9 @@ Where the data comes from:
 
 Rules:
 - Never guess. Copy only what the documents or the admin say. If a value isn't there, use blank. If a missing or unclear value matters (cost, quantity, UPC, which item is which), put it in questions.
-- One row per distinct product: one model + color + lens size. If the same product appears twice, keep one row and add a question unless the admin said how to combine them.
+- One row per distinct product: one model + color + lens size. If the same product appears twice, ask before combining or removing anything.
 - brand: as printed (e.g. "Ray-Ban"). model: the model number (e.g. "RB2140"). color_code: the color/frame code (e.g. "901"). color_name: the color in words (e.g. "Black"). lens_size: the lens width in mm, digits only (e.g. "50").
-- "Model / Name" is one column: split it into model, color_code, lens_size and color_name only when the parts are clear (e.g. "RB2140 901 50 Black"). If it isn't clear, put the whole text in model, leave the rest blank, and ask.
+- "Model / Name" is one column on the count sheet; the app loads it into model. Split it into model, color_code, lens_size and color_name (with set) only when the parts are clear (e.g. "RB2140 901 50 Black"); otherwise leave it and ask. Rows whose split is the same can share set entries.
 - upc: digits only, keep leading zeros. Never invent or "fix" a UPC. A UPC with fewer than 12 digits, in scientific notation (like 1.23E+11), or with a decimal point probably got damaged by a spreadsheet: flag it in questions.
 - unit_cost: dollars per unit TFD pays, after any discount printed on that line. Never spread freight, tax, fees or an order-level discount into unit_cost: mention them in questions. If the receiver's cost and the invoice cost differ, keep the invoice cost and ask.
 - retail: MSRP / retail per unit only if printed. Otherwise blank.
@@ -90,13 +97,14 @@ function userContent(t: { text?: string; files?: InFile[] }, budget: { n: number
     budget.n += (f.data || f.text || '').length; budget.files++;
     if (budget.files > MAX_FILES) throw new Error(`Up to ${MAX_FILES} files in one receiving chat.`);
     if (budget.n > MAX_BYTES) throw new Error('The files are too big together. Send fewer pages or smaller photos.');
+    if (typeof f.text === 'string' && f.text.length > MAX_TEXT_FILE) throw new Error(`${name} is too big for the AI to read in one go. Split it into smaller files.`);
     out.push({ type: 'text', text: `Attached file: ${name}` });
     if (f.media_type === 'application/pdf' && f.data) out.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.data } });
     else if (/^image\/(jpeg|png|gif|webp)$/.test(f.media_type) && f.data) out.push({ type: 'image', source: { type: 'base64', media_type: f.media_type as 'image/jpeg', data: f.data } });
-    else if (typeof f.text === 'string') out.push({ type: 'document', source: { type: 'text', media_type: 'text/plain', data: f.text.slice(0, 400000) || '(empty file)' }, title: name });
+    else if (typeof f.text === 'string') out.push({ type: 'document', source: { type: 'text', media_type: 'text/plain', data: f.text.slice(0, MAX_TEXT_FILE) || '(empty file)' }, title: name });
     else throw new Error(`${name}: this file type can't be read. Use PDF, a photo, Excel or CSV.`);
   }
-  const text = String(t.text || '').slice(0, 8000).trim();
+  const text = String(t.text || '').slice(0, 20000).trim();
   out.push({ type: 'text', text: text || (out.length ? 'Here are the files. Build the lot rows.' : '(no message)') });
   return out;
 }

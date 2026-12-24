@@ -12,7 +12,7 @@ let AI_LAST = null; const passwords = new Map(); const FILES = new Map(); // ema
 function sql(q, role, sub) {
   const pre = [role ? `set role ${role};` : '', sub ? `select set_config('request.jwt.claim.sub', '${sub}', false) \\g /dev/null` : ''].join('\n');
   try {
-    const out = execFileSync('psql', ['-h', SOCK, '-p', '5499', '-U', 'postgres', '-d', DB, '-qAt', '-v', 'ON_ERROR_STOP=1'], { input: pre + '\n' + q + ';\n', stdio: ['pipe', 'pipe', 'pipe'] }).toString().trim();
+    const out = execFileSync('psql', ['-h', SOCK, '-p', '5499', '-U', 'postgres', '-d', DB, '-qAt', '-v', 'ON_ERROR_STOP=1'], { input: pre + '\n' + q + ';\n', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 }).toString().trim();
     return { ok: true, out };
   } catch (e) { return { ok: false, err: (e.stderr.toString().match(/ERROR:\s+(.*)/) || [, 'error'])[1] }; }
 }
@@ -78,13 +78,27 @@ async function supabase(req, res, url) {
     const b = await body(req); AI_LAST = b;
     const turns = b.turns || [];
     if (!turns.length || turns[turns.length - 1].role !== 'user') return json(res, 400, { error: 'Nothing to answer.' });
-    const row = (o) => ({ brand: 'Testbrand', upc: null, model: null, color_code: null, color_name: null, lens_size: null, invoiced_qty: null, received_qty: null, unit_cost: null, retail: null, bin: null, specs: null, not_on_invoice: false, note: null, ...o });
-    const r1 = row({ upc: '0012345000017', model: 'RB-T1', color_code: '901', color_name: 'Black', lens_size: '50', received_qty: 2, unit_cost: 40.5, bin: 'q-01' });
-    const r2 = row({ upc: '0012345000024', model: 'RB-T2', color_code: '002', color_name: 'Tortoise', lens_size: '52', received_qty: 1, unit_cost: 55 });
-    const r3 = row({ brand: 'Otherbrand', upc: '123456789012', model: 'OB-9', color_name: 'Gold', received_qty: 1, note: 'no cost on the sheet' });
-    const out = turns.length === 1
-      ? { reply: 'I read the count sheet: 3 products, 4 units. OB-9 has no cost.', supplier: null, invoice_no: null, rows: [r1, r2, r3], questions: ['OB-9 Gold has no unit cost on the sheet.'] }
-      : { reply: 'Done: OB-9 cost is now $30.00 and the supplier is Test Optics.', supplier: 'Test Optics', invoice_no: null, rows: [r1, r2, { ...r3, unit_cost: '30', received_qty: '1', invoiced_qty: '', note: '', category: 'AI Cat', weight_oz: '2.5', retail: '' }], questions: [] };
+    // answers are CHANGES by row # (the page keeps the rows and loads spreadsheets itself)
+    const texts = turns.filter(t => t.role === 'user').flatMap(t => (t.files || []).map(f => f.text || ''));
+    const findRow = re => { for (const tx of texts) for (const ln of tx.split('\n')) if (re.test(ln)) return Number(ln.split(',')[0]); return null; };
+    const last = turns[turns.length - 1].text || '', userTurns = turns.filter(t => t.role === 'user').length;
+    const E = { reply: '', supplier: '', invoice_no: '', questions: [], set: [], add: [], remove: [], more: false };
+    let out;
+    const big = texts.some(tx => tx.includes('Bigbrand'));
+    if (big) {   // big sheet: cost for every row in two parts, then one extra row from "the invoice"
+      const nums = texts.flatMap(tx => tx.split('\n').filter(l => /Bigbrand/.test(l)).map(l => Number(l.split(',')[0])));
+      if (!/Continue with the next part/.test(last)) out = { ...E, reply: 'Setting the cost: part 1 done.', set: [{ rows: nums.slice(0, Math.ceil(nums.length / 2)), field: 'category', value: 'Big Cat' }], more: true };
+      else out = { ...E, reply: 'All done. Added the one item that was only on the invoice.', set: [{ rows: nums.slice(Math.ceil(nums.length / 2)), field: 'category', value: 'Big Cat' }, { rows: [999999], field: 'bin', value: 'Q-01' }, { rows: [0], field: 'subcategory', value: 'Big Sub' }],
+        add: [{ brand: 'Extrabrand', upc: '555000111222', model: 'EX-1', color_code: '', color_name: '', lens_size: '', invoiced_qty: '1', received_qty: '1', unit_cost: '12.5', retail: '', bin: '', specs: '', category: '', subcategory: '', weight_oz: '', image_url: '', not_on_invoice: false, note: '' }] };
+    } else {
+      const r1 = findRow(/RB-T1/), r2 = findRow(/RB-T2/), r3 = findRow(/OB-9/);
+      out = userTurns === 1
+        ? { ...E, reply: 'I read the count sheet: 3 products, 4 units. OB-9 has no cost.', questions: ['OB-9 Gold has no unit cost on the sheet.'],
+            set: [{ rows: [r1], field: 'model', value: 'RB-T1' }, { rows: [r1], field: 'color_code', value: '901' }, { rows: [r1], field: 'lens_size', value: '50' }, { rows: [r1], field: 'color_name', value: 'Black' },
+              { rows: [r1], field: 'bin', value: 'q-01' }, { rows: [r2], field: 'model', value: 'RB-T2' }, { rows: [r3], field: 'model', value: 'OB-9' }, { rows: [r3], field: 'color_name', value: 'Gold' }, { rows: [r3], field: 'note', value: 'no cost on the sheet' }] }
+        : { ...E, reply: 'Done: OB-9 cost is now $30.00 and the supplier is Test Optics.', supplier: 'Test Optics',
+            set: [{ rows: [r3], field: 'unit_cost', value: '30' }, { rows: [r3], field: 'note', value: '' }, { rows: [r3], field: 'category', value: 'AI Cat' }, { rows: [r3], field: 'weight_oz', value: '2.5' }] };
+    }
     return json(res, 200, { ...out, usage: { input_tokens: 9000, output_tokens: 1500, cost_usd: 0.07 }, model: 'claude-opus-5-5', assistant_content: [{ type: 'text', text: JSON.stringify(out) }] });
   }
   if (p === '/functions/v1/_last') return json(res, 200, AI_LAST);
