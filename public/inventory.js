@@ -301,14 +301,18 @@ function aiLines(rows) {
     invoiced_qty: r.invoiced_qty ?? null, received_qty: r.received_qty ?? null, unit_cost_cents: cents(r.unit_cost), retail_cents: cents(r.retail),
     bin_code: txt(r.bin) ? txt(r.bin).toUpperCase() : null, specs: txt(r.specs), not_on_invoice: !!r.not_on_invoice }));
 }
+const aiRulesText = rules => 'My standing receiving rules. Follow them in this whole chat unless I say otherwise here. ' +
+  'If a rule clashes with your own receiving rules or with the documents, ask me instead of guessing.\n' +
+  rules.map((r, i) => `${i + 1}. ${r}`).join('\n') + '\n\n';
 function aiReceive(typed) {
-  const st = { turns: [], rows: [], qs: [], cost: 0, names: [], busy: false };
+  const st = { turns: [], rows: [], qs: [], cost: 0, names: [], busy: false, rules: [] };
   const m = modal(`<h2>Receive with AI</h2>
     <p class="muted small">Attach your receiver's count sheet and/or the invoice, then talk to it like a person: "row 3 is 42 dollars", "the Gucci is a 55 not a 52". When the rows look right, click Create draft lot. Nothing changes stock until you confirm the count on the lot.</p>
     <div class="grid">
       <label class="f">Supplier${comboInput('as', 'supplier', typed.supplier || '')}</label>
       <label class="f">Invoice #<input id="ai_i" class="inp" value="${esc(typed.invoice_no || '')}"></label>
       <label class="f">Date received<input id="ai_d" class="inp" type="date" value="${esc(typed.date || '')}"></label></div>
+    <p class="muted small" id="airules"></p>
     <div id="aichat" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin:12px 0;max-height:38vh;min-height:80px;overflow-y:auto"><div class="muted small">No messages yet.</div></div>
     <label class="f">Attach files (PDF, photos, Excel or CSV)<input id="aif" type="file" multiple accept=".pdf,.csv,.txt,.xlsx,image/*"></label>
     <div class="row" style="align-items:flex-end;gap:8px"><textarea id="aim" class="inp" rows="2" style="flex:1" placeholder="Type a message, e.g. Here's today's count from the receiver"></textarea>
@@ -348,7 +352,8 @@ function aiReceive(typed) {
     st.busy = true; q('#aisend').disabled = true; q('#aisend').textContent = 'Thinking…'; draw();
     let turn;
     try {
-      turn = { role: 'user', text, files: [] };
+      if (!st.turns.length) await rulesP;
+      turn = { role: 'user', text: !st.turns.length && st.rules.length ? aiRulesText(st.rules) + text : text, files: [] };
       for (const f of picked) turn.files.push(await aiFile(f));
       bubble('you', esc(text) + (picked.length ? `<div class="muted small">📎 ${esc(picked.map(f => f.name).join(', '))}</div>` : ''));
       st.turns.push(turn);
@@ -365,6 +370,9 @@ function aiReceive(typed) {
       q('#aie').textContent = e.message;
     } finally { st.busy = false; q('#aisend').disabled = false; q('#aisend').textContent = 'Send'; draw(); }
   };
+  // standing rules (Settings → Inventory): read once when the chat opens, sent with the first message, the same for the whole chat
+  const rulesP = rpc('tfd_settings').then(r => { if (st.turns.length) return; st.rules = (r.settings.ai_receiving?.rules || []).filter(Boolean);
+    q('#airules').textContent = st.rules.length ? `Following your ${st.rules.length} AI receiving rule${st.rules.length === 1 ? '' : 's'} (Settings → Inventory).` : ''; }).catch(() => {});
   q('#aisend').onclick = send;
   q('#aim').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
   q('#aigo').onclick = async () => {

@@ -77,6 +77,24 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   ok((await page.textContent('body')).includes('AI receiving chat: receiver_count_sample.xlsx'), 'lot shows it came from the AI chat');
   await shot(page, 'ai3-draft');
 
+  // standing rules (Settings → Inventory): saved once, sent with the first message of every new chat
+  await page.goto(BASE + '/#settings/inventory'); await page.waitForSelector('#airs');
+  await page.fill('#air', '  Test rule A: brand names in capitals \n\nTest rule B: sizes are always in mm');
+  await page.click('#airs'); await page.waitForFunction(() => document.querySelector('#air') && document.querySelector('#air').value.startsWith('Test rule A'));
+  ok(await page.inputValue('#air') === 'Test rule A: brand names in capitals\nTest rule B: sizes are always in mm', 'rules saved (trimmed, blank line dropped)');
+  await page.goto(BASE + '/#inventory/lots'); await page.waitForSelector('#newr');
+  await page.click('#newr'); await page.waitForSelector('#rai'); await page.click('#rai'); await page.waitForSelector('#aisend');
+  await page.waitForFunction(() => document.querySelector('#airules').textContent.includes('2 AI receiving rules'));
+  ok(true, 'chat says it follows 2 rules');
+  await page.setInputFiles('#aif', [path.join(FIX, 'receiver_count_sample.xlsx')]);
+  await page.fill('#aim', 'New count'); await page.click('#aisend'); await page.waitForSelector('#aitbl tr[data-air]');
+  last = await lastCall();
+  ok(last.turns[0].text.includes('1. Test rule A: brand names in capitals\n2. Test rule B: sizes are always in mm') && last.turns[0].text.endsWith('\n\nNew count'), 'rules go with the first message');
+  ok(!(await page.textContent('#aichat')).includes('Test rule A'), 'rules not shown as a chat bubble');
+  await page.fill('#aim', 'OB-9 cost is 30'); await page.click('#aisend'); await page.waitForFunction(() => document.querySelectorAll('#aichat [data-who="ai"]').length === 2);
+  last = await lastCall();
+  ok(last.turns.length === 3 && last.turns[0].text.includes('Test rule A') && last.turns[2].text === 'OB-9 cost is 30', 'first message resent unchanged; later messages have no rules');
+
   ok(!errs.length, 'no page errors: ' + errs.join(' | '));
   await browser.close();
   console.log('E2E AI RECEIVING PASSED');

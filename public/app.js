@@ -407,6 +407,11 @@ async function secInventory(el) {
       Applies to new lots from now on; stock already placed doesn't move. You can still pick differently on each lot and each Update.</p>
     <div class="row"><select id="sxt" class="inp">${[['whatnot', 'Whatnot'], ['tiktok', 'TikTok'], ['unassigned', 'Unassigned']].map(([k, l]) => `<option value="${k}" ${k === ex ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn primary" id="sxs">Save</button></div></div>
+    <div class="panel"><div class="head"><h2>AI receiving rules</h2>${historyLink('ai_receiving')}</div>
+      <p class="muted small">Standing rules for <b>Receive with AI</b>, one per line, in plain words. Every receiving chat follows them without being told,
+        e.g. "Supplier X's invoice lists the color name before the model". What you type in a chat beats a rule for that chat. A new rule applies to chats opened after you save.</p>
+      <textarea id="air" class="inp" rows="6" style="width:100%" placeholder="One rule per line">${esc((S.settings.settings.ai_receiving?.rules || []).join('\n'))}</textarea>
+      <div class="actions"><button class="btn primary" id="airs">Save rules</button></div></div>
     <div id="catw"></div><div class="panel"><div class="head"><h2>Inventory</h2>${historyLink('inventory')}</div>
     <h3>Required when confirming a lot</h3><p class="muted small">Turn on what every lot must have before you can confirm the count. Unit cost is always required (profit and floors depend on it).
       Product fields are only checked on NEW SKUs. Matched SKUs already have them.</p>
@@ -421,6 +426,12 @@ async function secInventory(el) {
       const req = REQ_GROUPS.flatMap(([, f]) => f.map(([k]) => k)).filter(k => $('#if_' + k).checked);
       saveSetting('inventory', { required_fields: req, show_suggest_max_units: F.read.int('is_u'), show_suggest_min_shows: F.read.int('is_s'), low_stock_default: F.read.int('is_l') }, e.target);
     } catch (err) { toast(err.message, true); }
+  };
+  $('#airs').onclick = e => {
+    const rules = $('#air').value.split('\n').map(x => x.trim()).filter(Boolean);
+    if (rules.length > 40) return toast('Keep it to 40 rules or fewer', true);
+    if (rules.some(x => x.length > 500)) return toast('Each rule must be under 500 characters', true);
+    saveSetting('ai_receiving', { rules }, e.target);
   };
   $('#sxs').onclick = async e => { e.target.disabled = true;
     try { const r = await rpc('tfd_extra_set', { p_to: $('#sxt').value, p_reason: null }); toast(r.unchanged ? 'No changes' : 'Saved'); await renderSettings(); } catch (err) { toast(err.message, true); e.target.disabled = false; } };
