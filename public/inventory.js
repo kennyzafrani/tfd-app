@@ -299,7 +299,9 @@ function aiLines(rows) {
   const txt = v => v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim();
   return rows.map(r => ({ brand: txt(r.brand), upc: txt(r.upc), model: txt(r.model), color_code: txt(r.color_code), color_name: txt(r.color_name), lens_size: txt(r.lens_size),
     invoiced_qty: r.invoiced_qty ?? null, received_qty: r.received_qty ?? null, unit_cost_cents: cents(r.unit_cost), retail_cents: cents(r.retail),
-    bin_code: txt(r.bin) ? txt(r.bin).toUpperCase() : null, specs: txt(r.specs), not_on_invoice: !!r.not_on_invoice }));
+    bin_code: txt(r.bin) ? txt(r.bin).toUpperCase() : null, specs: txt(r.specs), not_on_invoice: !!r.not_on_invoice,
+    category: txt(r.category), subcategory: txt(r.subcategory), weight_oz: r.weight_oz === null || r.weight_oz === undefined || Number.isNaN(Number(r.weight_oz)) ? null : Number(r.weight_oz),
+    image_url: txt(r.image_url) }));
 }
 const aiRulesText = rules => 'My standing receiving rules. Follow them in this whole chat unless I say otherwise here. ' +
   'If a rule clashes with your own receiving rules or with the documents, ask me instead of guessing.\n' +
@@ -335,13 +337,13 @@ function aiReceive(typed) {
     const rows = st.rows, sum = k => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
     const flagged = r => r.note || r.not_on_invoice || (r.received_qty !== null && r.invoiced_qty !== null && r.received_qty !== r.invoiced_qty);
     q('#aiq').innerHTML = st.qs.length ? `<div class="note warn"><b>${st.qs.length} thing${st.qs.length === 1 ? '' : 's'} to check</b><ul style="margin:6px 0 0 18px;padding:0">${st.qs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
-    q('#aitbl').innerHTML = rows.length ? `<tr><th>#</th><th>Brand</th><th>Model #</th><th>Color</th><th>Size</th><th>UPC</th><th>Invoiced</th><th>Received</th><th>Unit cost</th><th>Retail</th><th>Bin</th><th>Flag</th></tr>
+    q('#aitbl').innerHTML = rows.length ? `<tr><th>#</th><th>Brand</th><th>Model #</th><th>Color</th><th>Size</th><th>UPC</th><th>Invoiced</th><th>Received</th><th>Unit cost</th><th>Retail</th><th>Bin</th><th>Category</th><th>Flag</th></tr>
       ${rows.map((r, i) => `<tr data-air="${i}"${flagged(r) ? ' style="background:var(--warn-bg)"' : ''}><td>${i + 1}</td><td>${v(r.brand)}</td><td>${v(r.model)}</td>
         <td>${v([r.color_code, r.color_name].filter(Boolean).join(' '))}</td><td>${v(r.lens_size)}</td><td class="mono">${v(r.upc)}</td><td>${v(r.invoiced_qty)}</td><td>${v(r.received_qty)}</td>
-        <td class="mono">${r.not_on_invoice && r.unit_cost == null ? 'pending' : usd(r.unit_cost)}</td><td class="mono">${usd(r.retail)}</td><td>${v(r.bin)}</td>
+        <td class="mono">${r.not_on_invoice && r.unit_cost == null ? 'pending' : usd(r.unit_cost)}</td><td class="mono">${usd(r.retail)}</td><td>${v(r.bin)}</td><td class="small">${v([r.category, r.subcategory].filter(Boolean).join(' / '))}${r.weight_oz != null ? ' · ' + esc(String(r.weight_oz)) + ' oz' : ''}</td>
         <td class="small">${r.not_on_invoice ? '<b>Not on invoice</b> ' : ''}${esc(r.note || '')}</td></tr>`).join('')}
-      <tr><td></td><td colspan="5"><b>${rows.length} rows</b></td><td><b>${rows.some(r => r.invoiced_qty != null) ? sum('invoiced_qty') : ''}</b></td><td><b>${sum('received_qty')}</b></td><td colspan="4"></td></tr>` : '';
-    q('#aicost').textContent = st.turns.length ? `AI cost for this chat so far: about $${st.cost.toFixed(2)}. Category, subcategory, weight and images aren't filled by AI: set them on the draft (Edit a column).` : '';
+      <tr><td></td><td colspan="5"><b>${rows.length} rows</b></td><td><b>${rows.some(r => r.invoiced_qty != null) ? sum('invoiced_qty') : ''}</b></td><td><b>${sum('received_qty')}</b></td><td colspan="5"></td></tr>` : '';
+    q('#aicost').textContent = st.turns.length ? `AI cost for this chat so far: about $${st.cost.toFixed(2)}. Blank cells get your Lot defaults (Settings → Inventory) when the draft is made.` : '';
     q('#aigo').disabled = !rows.length || st.busy;
   };
   const send = async () => {

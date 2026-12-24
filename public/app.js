@@ -399,6 +399,11 @@ const REQ_GROUPS = [
     ['color_name', 'Color name'], ['retail', 'Retail price'], ['weight', 'Weight'], ['image_url', 'Listing image URL'], ['lot_photo', 'Lot image (internal photo of the item / box, per row)'], ['category', 'Category'],
     ['subcategory', 'Subcategory'], ['specs', 'Specs'], ['bin', 'Bin (if off, a blank bin goes to NOT_ASSIGNED)'], ['invoiced_qty', 'Invoiced qty'], ['received_qty', 'Received qty']]],
 ];
+// Lot defaults (0035): [setting key, label, placeholder]. No UPC / received qty / unit cost (Kenny, Dec 24).
+const LOT_DEFAULTS = [['supplier', 'Supplier (new lot)'], ['brand', 'Brand'], ['model', 'Model #'], ['color_code', 'Color code'], ['color_name', 'Color name'],
+  ['lens_size', 'Lens size'], ['invoiced_qty', 'Invoiced qty', 'no default (whole number)'], ['retail', 'Retail price $', 'no default (e.g. 149.00)'],
+  ['weight', 'Weight oz', 'no default (category weight applies)'], ['image_url', 'Listing image URL'], ['category', 'Category'], ['subcategory', 'Subcategory'],
+  ['specs', 'Specs'], ['bin', 'Bin']];
 async function secInventory(el) {
   const v = S.settings.settings.inventory;
   const ex = S.settings.settings.stock_extra?.extra_to || 'whatnot';
@@ -407,6 +412,11 @@ async function secInventory(el) {
       Applies to new lots from now on; stock already placed doesn't move. You can still pick differently on each lot and each Update.</p>
     <div class="row"><select id="sxt" class="inp">${[['whatnot', 'Whatnot'], ['tiktok', 'TikTok'], ['unassigned', 'Unassigned']].map(([k, l]) => `<option value="${k}" ${k === ex ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn primary" id="sxs">Save</button></div></div>
+    <div class="panel"><div class="head"><h2>Lot defaults</h2>${historyLink('lot_defaults')}</div>
+      <p class="muted small">A value here fills that cell on every new lot row whenever the row leaves it blank: New lot, CSV import, Receive with AI and + Add row.
+        You can still change or clear it on any row. Leave a box blank for no default. Applies to rows added from now on. UPC, received qty and unit cost never get a default.</p>
+      <div class="grid">${LOT_DEFAULTS.map(([k, l, ph]) => `<label class="f">${l}<input id="ld_${k}" class="inp" value="${esc(S.settings.settings.lot_defaults?.[k] || '')}" placeholder="${ph || 'no default'}"></label>`).join('')}</div>
+      <div class="actions"><button class="btn primary" id="lds">Save lot defaults</button></div></div>
     <div class="panel"><div class="head"><h2>AI receiving rules</h2>${historyLink('ai_receiving')}</div>
       <p class="muted small">Standing rules for <b>Receive with AI</b>, one per line, in plain words. Every receiving chat follows them without being told,
         e.g. "Supplier X's invoice lists the color name before the model". What you type in a chat beats a rule for that chat. A new rule applies to chats opened after you save.</p>
@@ -426,6 +436,14 @@ async function secInventory(el) {
       const req = REQ_GROUPS.flatMap(([, f]) => f.map(([k]) => k)).filter(k => $('#if_' + k).checked);
       saveSetting('inventory', { required_fields: req, show_suggest_max_units: F.read.int('is_u'), show_suggest_min_shows: F.read.int('is_s'), low_stock_default: F.read.int('is_l') }, e.target);
     } catch (err) { toast(err.message, true); }
+  };
+  $('#lds').onclick = e => {
+    const v = Object.fromEntries(LOT_DEFAULTS.map(([k]) => [k, $('#ld_' + k).value.trim()]));
+    v.retail = v.retail.replace(/^\$/, ''); v.bin = v.bin.toUpperCase();
+    if (v.retail && !/^\d{1,7}(\.\d{1,2})?$/.test(v.retail)) return toast('Retail price must be dollars, like 149.00', true);
+    if (v.weight && !/^\d{1,4}(\.\d{1,2})?$/.test(v.weight)) return toast('Weight must be ounces, like 3.5', true);
+    if (v.invoiced_qty && !/^\d{1,6}$/.test(v.invoiced_qty)) return toast('Invoiced qty must be a whole number', true);
+    saveSetting('lot_defaults', v, e.target);
   };
   $('#airs').onclick = e => {
     const rules = $('#air').value.split('\n').map(x => x.trim()).filter(Boolean);

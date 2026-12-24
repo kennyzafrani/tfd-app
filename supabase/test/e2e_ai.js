@@ -74,6 +74,7 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   ok(await rows.nth(0).locator('[data-f="received_qty"]').inputValue() === '2' && await rows.nth(0).locator('[data-f="invoiced_qty"]').inputValue() === '', 'received count in, no invoiced count (no invoice)');
   ok(await rows.nth(0).locator('[data-f="bin_code"]').inputValue() === 'Q-01', 'bin upper-cased');
   ok(await rows.nth(2).locator('[data-f="unit_cost_cents"]').inputValue() === '30.00', 'corrected cost on the draft');
+  ok(await rows.nth(2).locator('[data-f="category"]').inputValue() === 'AI Cat' && await rows.nth(2).locator('[data-f="weight_oz"]').inputValue() === '2.5', 'category + weight from the chat land on the draft');
   ok((await page.textContent('body')).includes('AI receiving chat: receiver_count_sample.xlsx'), 'lot shows it came from the AI chat');
   await shot(page, 'ai3-draft');
 
@@ -94,6 +95,25 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   await page.fill('#aim', 'OB-9 cost is 30'); await page.click('#aisend'); await page.waitForFunction(() => document.querySelectorAll('#aichat [data-who="ai"]').length === 2);
   last = await lastCall();
   ok(last.turns.length === 3 && last.turns[0].text.includes('Test rule A') && last.turns[2].text === 'OB-9 cost is 30', 'first message resent unchanged; later messages have no rules');
+
+  // lot defaults (Settings → Inventory) fill blank cells on the draft
+  const chatRows = await page.locator('#aitbl tr[data-air]').count();
+  ok(chatRows === 3, 'second chat has rows');
+  await page.evaluate(() => document.querySelector('.modal-bg, .modal')?.closest('[class*=modal]')?.remove());
+  await page.goto(BASE + '/#settings/inventory'); await page.waitForSelector('#lds');
+  await page.fill('#ld_category', 'Testcat Default'); await page.fill('#ld_retail', 'abc'); await page.click('#lds');
+  await page.waitForFunction(() => document.body.textContent.includes('Retail price must be dollars'));
+  ok(true, 'bad retail default refused');
+  await page.fill('#ld_retail', '$120'); await page.click('#lds');
+  await page.waitForFunction(() => document.querySelector('#ld_retail') && document.querySelector('#ld_retail').value === '120');
+  ok(await page.inputValue('#ld_category') === 'Testcat Default', 'lot defaults saved');
+  await page.goto(BASE + '/#inventory/lots'); await page.waitForSelector('#newr');
+  await page.click('#newr'); await page.waitForSelector('#rai'); await page.click('#rai'); await page.waitForSelector('#aisend');
+  await page.setInputFiles('#aif', [path.join(FIX, 'receiver_count_sample.xlsx')]); await page.click('#aisend'); await page.waitForSelector('#aitbl tr[data-air]');
+  await page.click('#aigo'); await page.waitForSelector('#confirm');
+  const r2 = page.locator('tr[data-lid]');
+  ok(await r2.nth(0).locator('[data-f="category"]').inputValue() === 'Testcat Default' && await r2.nth(0).locator('[data-f="retail_cents"]').inputValue() === '120.00', 'draft rows get the defaults');
+  ok(await r2.nth(0).locator('[data-f="upc"]').inputValue() !== '' && await r2.nth(0).locator('[data-f="unit_cost_cents"]').inputValue() === '40.50', 'UPC and cost still from the sheet');
 
   ok(!errs.length, 'no page errors: ' + errs.join(' | '));
   await browser.close();
