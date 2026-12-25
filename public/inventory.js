@@ -334,6 +334,10 @@ function aiSheet(text) {
     if (notes.length) { bad.push(`line ${line}: ${notes.join('; ')}`); o.note = [o.note, ...notes].filter(Boolean).join('; '); }
     rows.push(o);
   });
+  // Kenny (Dec 25): a sheet with ONE quantity column (Quantity, Received or Invoiced) is what goes into the system: it counts as
+  // both invoiced and received. Only a sheet with both columns keeps them apart.
+  const q1 = ['invoiced_qty', 'received_qty'].filter(f => seen.has(f));
+  if (q1.length === 1) { const other = q1[0] === 'invoiced_qty' ? 'received_qty' : 'invoiced_qty'; rows.forEach(o => { o[other] = o[q1[0]]; }); seen.add(other); cols.splice(0, cols.length, ...AI_FIELDS.filter(f => seen.has(f))); }
   return { rows, bad, cols: cols.filter(f => !['supplier', 'invoice_no', 'date'].includes(f)), skipped, meta };
 }
 const aiCsvCell = v => { const s = v === null || v === undefined ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -344,6 +348,8 @@ function aiLines(rows) {
     bin_code: r.bin ? String(r.bin).toUpperCase() : null, specs: r.specs, not_on_invoice: !!r.not_on_invoice,
     category: r.category, subcategory: r.subcategory, weight_oz: r.weight_oz, image_url: r.image_url }));
 }
+// Kenny's fixed receiving rules (Dec 25), sent with the first message of every receiving chat
+const AI_FIXED_RULES = '[App] Fixed rules from the admin: (1) What the admin attaches is what goes into the system. When a document gives only ONE quantity per item, it is both invoiced_qty and received_qty (set both). (2) Supplier and invoice # are optional; leave them blank if unknown, never ask twice; they can be edited on the lot later.';
 const aiRulesText = rules => 'My standing receiving rules. Follow them in this whole chat unless I say otherwise here. ' +
   'If a rule clashes with your own receiving rules or with the documents, ask me instead of guessing.\n' +
   rules.map((r, i) => `${i + 1}. ${r}`).join('\n') + '\n\n';
@@ -452,6 +458,7 @@ function aiReceive(typed, preset) {   // preset {files, text}: opened by the AI 
       }
       if (st.probs.length) appNotes.push(`[App] I couldn't apply part of your last answer: ${st.probs.slice(0, 20).join(' | ')}${st.probs.length > 20 ? ` and ${st.probs.length - 20} more` : ''}.`);
       if (auto) appNotes.push('[App] Continue with the next part of the changes.');
+      if (!st.turns.length) appNotes.push(AI_FIXED_RULES);
       appNotes.push(status());
       const body = (!st.turns.length && st.rules.length ? aiRulesText(st.rules) : '') + typedText;
       turn = { role: 'user', text: (body ? body + '\n\n' : '') + appNotes.join('\n'), files };

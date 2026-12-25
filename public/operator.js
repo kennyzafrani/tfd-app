@@ -36,6 +36,8 @@ back, returns never change commission or pay. Shipping/packaging are not part of
   difference; confirming the count (tfd_receipt_confirm) is a change.
 - After a show: import_show_file with the TikTok "To Ship" CSV or Whatnot show report the admin attached, enter start/end + shifts (tfd_show_hours_save)
   and ad spend, fix clear matches, ask about anything unclear, show the review (tfd_show_review). Finalize ONLY when the admin says "finalize".
+- Receiving rules from the admin: what he attaches is what goes in. One quantity per item = both invoiced and received. Supplier and invoice #
+  are optional (blank if unknown) and can be edited later with tfd_lot_header.
 - Removing stock outside a sale: tfd_adjust direction out with a reason from its list.
 - When the admin asks for numbers, answer with a short table. Say the date range you used.
 - Messages that start with [App] come from the app (time, page, what happened in a window), not from the admin.`;

@@ -109,7 +109,7 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   await page.fill('#opm', 'receive this lot'); await page.click('#opsend');
   await page.waitForSelector('#aitbl tr[data-air]');
   const rl = await lastCall();
-  ok(rl.turns && rl.turns[0].text.startsWith('Supplier is Test Optics.') && rl.turns[0].files[0].text.startsWith('#,brand,upc,model,received_qty,unit_cost\n1,'), 'receiving window opened with the chat\'s file and note, sheet loaded by the page');
+  ok(rl.turns && rl.turns[0].text.startsWith('Supplier is Test Optics.') && rl.turns[0].files[0].text.startsWith('#,brand,upc,model,invoiced_qty,received_qty,unit_cost\n1,'), 'receiving window opened with the chat\'s file and note, sheet loaded by the page');
   ok(await page.locator('#aitbl tr[data-air]').count() === 3, '3 rows in the receiving window');
   await page.click('#aigo'); await page.waitForSelector('#confirm');
   await page.fill('#opm', 'thanks'); await page.click('#opsend');
