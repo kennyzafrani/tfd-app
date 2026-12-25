@@ -48,9 +48,10 @@ begin
   out := n || ' ' || coalesce(tfd_activity_noun(act), replace(act, '_', ' ') || ' entries');
   if shows_n = 1 and sh ~ '^\d+$' then out := out || coalesce(' (' || (select tfd_show_label(s) from shows s where s.id = sh::bigint) || ')', ''); end if;
   -- same change on many SKUs: say what the change was
-  select count(*), string_agg(k.what || case when k.total > 1 then ' (' || k.c || ')' else '' end, ' · ' order by k.c desc, k.what) into kinds, parts
-    from (select regexp_replace(summary, '^SKU \d+:? ', '') as what, count(*) as c, count(*) over () as total from activity_log where id = any(p_ids) group by 1) k;
-  if kinds <= 3 and kinds < n then out := out || ': ' || parts; end if;
+  select count(*), string_agg(k.what || case when k.total > 1 then ' (' || k.c || ')' else '' end, ' · ' order by k.rn) filter (where k.rn <= 4) into kinds, parts
+    from (select regexp_replace(summary, '^SKU \d+:? ', '') as what, count(*) as c, count(*) over () as total,
+        row_number() over (order by count(*) desc, regexp_replace(summary, '^SKU \d+:? ', '')) as rn from activity_log where id = any(p_ids) group by 1) k;
+  if kinds * 3 <= n then out := out || ': ' || parts || case when kinds > 4 then ' · and ' || (kinds - 4) || ' more' else '' end; end if;
   return out;
 end $$;
 
