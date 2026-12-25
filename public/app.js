@@ -152,6 +152,7 @@ function route() {
   const bottom = allowed.filter(t => BOTTOM.includes(t.id)), menu = allowed.filter(t => !BOTTOM.includes(t.id));
   $('#app').innerHTML = `<div class="shell"><aside class="top"><div class="brand">THE FRAME DROP</div>
     <nav class="tabs">${allowed.map(t => `<a href="#${t.id}" class="${t.id === id ? 'on' : ''}">${t.label}</a>`).join('')}</nav>
+    ${opCanUse() ? '<button class="opbtn" id="opbtn">✦ AI operator</button>' : ''}
     <div class="who"><span>${esc(S.state.me.name)} · ${esc(S.state.me.role)}</span><button id="lock">Sign out</button></div></aside>
     <header class="mtop"><button id="mmenu" aria-label="Menu"><span></span><span></span><span></span></button><div class="brand">THE FRAME DROP</div></header>
     <main id="main"></main>
@@ -159,7 +160,9 @@ function route() {
       <svg viewBox="0 0 24 24" aria-hidden="true">${ICON[t.id]}</svg><span>${t.label}</span></a>`).join('')}</nav>
     <div class="mdrawer hidden" id="mdrawer"><div class="mpanel"><div class="brand">THE FRAME DROP</div>
       ${menu.map(t => `<a href="#${t.id}" class="${t.id === id ? 'on' : ''}">${t.label}</a>`).join('')}
+      ${opCanUse() ? '<button class="opbtn" id="opbtn2">✦ AI operator</button>' : ''}
       <div class="who"><span>${esc(S.state.me.name)} · ${esc(S.state.me.role)}</span><button id="lock2">Sign out</button></div></div></div></div>`;
+  ['#opbtn', '#opbtn2'].forEach(k => { const b = $(k); if (b) b.onclick = () => { $('#mdrawer').classList.add('hidden'); opToggle(); }; });
   $('#lock').onclick = $('#lock2').onclick = async () => { await signOut(); await boot(); };
   const drawer = $('#mdrawer');
   $('#mmenu').onclick = () => drawer.classList.remove('hidden');

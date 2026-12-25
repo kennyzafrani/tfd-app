@@ -348,7 +348,7 @@ const aiRulesText = rules => 'My standing receiving rules. Follow them in this w
   'If a rule clashes with your own receiving rules or with the documents, ask me instead of guessing.\n' +
   rules.map((r, i) => `${i + 1}. ${r}`).join('\n') + '\n\n';
 const AI_SHOW = 300;   // rows drawn in the chat table (all rows still go to the draft)
-function aiReceive(typed) {
+function aiReceive(typed, preset) {   // preset {files, text}: opened by the AI operator with its attached files
   const st = { turns: [], rows: [], next: 1, qs: [], cost: 0, names: [], busy: false, rules: [], sheet: { rows: 0, units: 0 }, probs: [] };
   const m = modal(`<h2>Receive with AI</h2>
     <p class="muted small">Attach your receiver's count sheet and/or the invoice, then talk to it like a person: "row 3 is 42 dollars", "the Gucci is a 55 not a 52". When the rows look right, click Create draft lot. Nothing changes stock until you confirm the count on the lot.</p>
@@ -420,9 +420,9 @@ function aiReceive(typed) {
   };
   const rulesP = rpc('tfd_settings').then(r => { if (st.turns.length) return; st.rules = (r.settings.ai_receiving?.rules || []).filter(Boolean);
     q('#airules').textContent = st.rules.length ? `Following your ${st.rules.length} AI receiving rule${st.rules.length === 1 ? '' : 's'} (Settings → Inventory).` : ''; }).catch(() => {});
-  const send = async (auto = 0) => {
+  const send = async (auto = 0, given = null) => {
     if (st.busy) return;
-    const typedText = auto ? '' : q('#aim').value.trim(), picked = auto ? [] : [...q('#aif').files];
+    const typedText = auto ? '' : q('#aim').value.trim(), picked = auto ? [] : given || [...q('#aif').files];
     q('#aie').textContent = '';
     if (!auto && !typedText && !picked.length) { q('#aie').textContent = "Attach the receiver's count or the invoice, or type a message."; return; }
     st.busy = true; q('#aisend').disabled = true; q('#aisend').textContent = auto ? `Working… part ${auto + 1}` : 'Thinking…'; draw();
@@ -479,6 +479,7 @@ function aiReceive(typed) {
     } finally { st.busy = false; q('#aisend').disabled = false; q('#aisend').textContent = 'Send'; draw(); }
   };
   q('#aisend').onclick = () => send(0);
+  if (preset && ((preset.files && preset.files.length) || preset.text)) { q('#aim').value = preset.text || ''; send(0, preset.files || []); }
   q('#aim').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(0); } };
   q('#aigo').onclick = async () => {
     try {
@@ -489,6 +490,7 @@ function aiReceive(typed) {
       const got = await rpc('tfd_receipt', { p_id: id }).then(x => ({ rows: x.lines.length, units: x.lines.reduce((a, l) => a + (l.received_qty || 0), 0) })).catch(() => null);
       const open = st.qs.length;
       m.remove(); location.hash = '#inventory/lots/' + id;
+      document.dispatchEvent(new CustomEvent('tfd:lot-draft', { detail: { id, rows: got ? got.rows : want.rows, units: got ? got.units : want.units } }));
       if (got && (got.rows !== want.rows || got.units !== want.units)) setTimeout(() => toast(`Check this lot: the chat had ${want.rows} rows / ${want.units} units but the draft has ${got.rows} rows / ${got.units} units.`, true), 400);
       else if (open) setTimeout(() => toast(`Draft lot made: ${want.rows} rows, ${want.units} units. ${open} thing${open === 1 ? ' was' : 's were'} still open in the chat: check ${open === 1 ? 'it' : 'them'} on the lot.`), 400);
       else setTimeout(() => toast(`Draft lot made: ${want.rows} rows, ${want.units} units (checked).`), 400);

@@ -273,3 +273,23 @@ details.ms .msl details.ms .msl { position: static; box-shadow: none; }
 /* payroll */
 tr.tot td { border-top: 2px solid #00000022; }
 table.kv td { padding: 6px 4px; }
+/* AI operator (one chat for the whole app) */
+.opbtn { margin-top: auto; background: #ffffff1f; color: #fff; border: 1px solid #ffffff33; border-radius: 10px; padding: 10px 12px; font-weight: 600; text-align: left; cursor: pointer; }
+.opbtn:hover { background: #ffffff33; }
+.opbtn + .who { margin-top: 10px; }
+.mpanel .opbtn { margin: 12px 0; width: 100%; }
+.op { position: fixed; left: 280px; bottom: 16px; width: min(480px, calc(100vw - 296px)); height: min(78vh, 760px); z-index: 50; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 40px #0c2d2633; display: flex; flex-direction: column; }
+.op.hidden { display: none; }
+.ophead { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.ophead .btn { padding: 4px 10px; }
+.oplog { flex: 1; overflow-y: auto; padding: 10px 12px; }
+.opfoot { border-top: 1px solid var(--line); padding: 8px 10px; }
+.opb { margin: 6px 0; }
+.opb > div { display: inline-block; max-width: 92%; padding: 8px 12px; border-radius: 10px; }
+.opb.you { text-align: right; } .opb.you > div { background: var(--warn-bg); text-align: left; white-space: pre-wrap; }
+.opb.ai > div { background: var(--head); }
+.opb.app > div { padding: 0 12px; }
+.opb.opcard > div { display: block; max-width: none; border: 2px solid var(--accent); background: #fff; }
+.optbl { border-collapse: collapse; margin: 4px 0; font-size: 0.85rem; } .optbl th, .optbl td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-transform: none; letter-spacing: 0; }
+@media (max-width: 900px) { .op { left: 0; right: 0; bottom: 0; top: 0; width: auto; height: auto; border-radius: 0; } .top .opbtn { display: none; } }

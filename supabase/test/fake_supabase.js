@@ -101,6 +101,42 @@ async function supabase(req, res, url) {
     }
     return json(res, 200, { ...out, usage: { input_tokens: 9000, output_tokens: 1500, cost_usd: 0.07 }, model: 'claude-opus-5-5', assistant_content: [{ type: 'text', text: JSON.stringify(out) }] });
   }
+  if (p === '/functions/v1/ai-operator') {   // stand-in for the AI operator: admin check, then a scripted answer from the conversation (no real AI)
+    const t = bearer(req); const ok = sql('select tfd_is_admin()', 'authenticated', t);
+    if (!ok.ok || ok.out !== 't') return json(res, 403, { error: 'Admins only' });
+    const b = await body(req); AI_LAST = b;
+    const msgs = b.messages || [], lastM = msgs[msgs.length - 1];
+    if (!lastM || lastM.role !== 'user') return json(res, 400, { error: 'Nothing to answer.' });
+    const n = msgs.length, use = (name, input) => ({ type: 'tool_use', id: 'toolu_' + n + '_' + name, name, input });
+    const say = text => ({ type: 'text', text });
+    let content;
+    const tr = lastM.content.find(x => x.type === 'tool_result');
+    if (tr) {
+      const prev = msgs[n - 2].content.find(x => x.type === 'tool_use' && x.id === tr.tool_use_id) || {};
+      const res_ = String(tr.content);
+      let d = null; try { d = JSON.parse(res_); } catch {}
+      if (prev.name === 'tfd_stock') { const arr = Array.isArray(d) ? d : Object.values(d || {}).find(Array.isArray) || []; content = [say(`I found ${arr.length} matching SKU(s): ${arr.map(x => x.sku + ' ' + x.on_hand + ' on hand').join(', ')}.`)]; }
+      else if (prev.name === 'tfd_adjust') content = [say(/^The admin clicked Cancel/.test(res_) ? 'OK, I left it as it is.' : tr.is_error ? 'That failed: ' + res_ : 'Removed 1 unit (damaged).')];
+      else if (prev.name === 'tfd_lineup_options') {
+        const find = (o, out = []) => { if (Array.isArray(o)) o.forEach(x => find(x, out)); else if (o && typeof o === 'object') { if (o.role === 'streamer' && o.id) out.push(o); Object.values(o).forEach(x => find(x, out)); } return out; };
+        const st = find(d)[0];
+        content = [say('Making the show.'), use('tfd_show_save', { p_id: null, p: { type: 'live', platform: 'whatnot', name: 'Operator test show', list_id: null, fees: null, people: [{ profile_id: st && st.id, role: 'streamer' }] }, change_summary: `Start a live Whatnot show "Operator test show" with ${st && st.name} as streamer.` })];
+      }
+      else if (prev.name === 'tfd_show_save') content = [say(tr.is_error ? 'That failed: ' + res_ : `Show #${res_} is live.`)];
+      else if (prev.name === 'receive_lot') content = [say('The receiving window is open with your files.')];
+      else content = [say('Done.')];
+    } else {
+      const full = lastM.content.filter(x => x.type === 'text').map(x => x.text).join('\n'), text = full.split('\n\n[App]')[0];
+      const sku = (text.match(/\b1\d{5}\b/) || [])[0];
+      if (/made draft lot #(\d+)/.test(full)) content = [say('I see draft lot #' + full.match(/made draft lot #(\d+)/)[1] + ' is made.')];
+      else if (/how many/i.test(text)) content = [{ type: 'thinking', thinking: '', signature: 'sig-1' }, say('Looking it up.'), use('tfd_stock', { result_filter: '7001' })];
+      else if (/remove/i.test(text)) content = [use('tfd_adjust', { p_sku: sku, p_direction: 'out', p_qty: 1, p_reason: 'damaged', change_summary: `Remove 1 unit of SKU ${sku} (damaged).` })];
+      else if (/show/i.test(text)) content = [use('tfd_lineup_options', {})];
+      else if (/receive/i.test(text)) content = [use('receive_lot', { note: 'Supplier is Test Optics.', files: [] })];
+      else content = [say('| Show | Profit |\n|---|---|\n| **Test** | $1.00 |')];
+    }
+    return json(res, 200, { content, stop_reason: content.some(x => x.type === 'tool_use') ? 'tool_use' : 'end_turn', usage: { input_tokens: 20000, output_tokens: 300, cost_usd: 0.012 }, model: 'claude-opus-5-5' });
+  }
   if (p === '/functions/v1/_last') return json(res, 200, AI_LAST);
   if (p.startsWith('/rest/v1/rpc/')) {
     const fn = p.split('/').pop(); const b = await body(req); const t = bearer(req);
