@@ -1,4 +1,4 @@
-// End-to-end: Ledger tab (cash, inventory value, where we stand; add/edit entries) and logging a return (restock), Dashboard Refunds tile. Synthetic data only.
+// End-to-end: Ledger tab (you have / came in / went out; add expense, money in, moves, starting balance; More details) and logging a return (restock), Dashboard Refunds tile. Synthetic data only.
 const { chromium } = require('playwright');
 const fs = require('fs'); const path = require('path');
 const OUT = __dirname; const BASE = 'http://localhost:8899';
@@ -32,21 +32,27 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
     return s;
   });
   await page.goto(BASE + '/#ledger'); await page.waitForSelector('#ladd');
-  const stats = async () => (await page.innerText('.grid.stats')).replace(/\s+/g, ' ');
+  const flat = t => t.replace(/\s+/g, ' ').replace(/(\d),(?=\d{3})/g, '$1').replace(/−/g, '-');
+  const text = async sel => flat(await page.innerText(sel));
+  const saved = async () => { await page.waitForSelector('#lsv', { state: 'detached' }); await page.waitForTimeout(400); };
+  const menu = async id => { await page.click('#lmenu > summary'); await page.click(id); };
+  ok(!(await page.isVisible('#laccts')) && !(await page.isVisible('#limp')), 'accounts, import and rules are tucked away');
+  await page.click('#lmore > summary'); await page.waitForTimeout(100);
+  const stats = async () => await text('.ledtop') + ' | ' + await text('#lstand');
   ok((await stats()).includes('Cash $0.00') && (await stats()).includes('Inventory value $150.00'), 'starts at $0 cash, $150 inventory (3 left × $50): ' + await stats());
   // add: inventory $200 out, payout $90 in
-  await page.click('#ladd'); await page.click('#ld button[data-v="out"]'); await page.selectOption('#lc', 'Inventory'); await page.fill('#lam', '200'); await page.fill('#lds', 'First pallet'); await page.click('#lsv');
+  await page.click('#ladd'); await page.selectOption('#lc', 'Inventory'); await page.fill('#lam', '200'); await page.fill('#lds', 'First pallet'); await page.click('#lsv');
   await page.waitForSelector('#lsv', { state: 'detached' }); await page.waitForTimeout(400);
-  await page.click('#ladd'); await page.click('#ld button[data-v="in"]'); await page.selectOption('#lc', 'Platform payout'); await page.fill('#lam', '90'); await page.fill('#lds', 'TikTok payout'); await page.click('#lsv');
+  await page.click('#laddin'); await page.selectOption('#lc', 'Platform payout'); await page.fill('#lam', '90'); await page.fill('#lds', 'TikTok payout'); await page.click('#lsv');
   await page.waitForSelector('#lsv', { state: 'detached' }); await page.waitForTimeout(400);
-  ok((await stats()).includes('Cash -$110.00') || (await stats()).includes('Cash −$110.00'), 'cash = 90 − 200 = −110: ' + await stats());
+  ok((await stats()).includes('You have -$110.00') && (await stats()).includes('Cash -$110.00'), 'cash = 90 − 200 = −110: ' + await stats());
   ok((await stats()).includes('Where we stand $40.00'), 'where we stand = −110 + 150 = 40');
   // log a return (restock)
-  await page.click('#lret'); await page.fill('#rq', 'LEDG'); await page.click('#rgo'); await page.waitForSelector('[data-pick]');
+  await menu('#lret'); await page.fill('#rq', 'LEDG'); await page.click('#rgo'); await page.waitForSelector('[data-pick]');
   await page.click('[data-pick]'); await page.click('#rdisp button[data-v="restock"]'); await page.click('#ry'); await page.waitForSelector('#ry', { state: 'detached' }); await page.waitForTimeout(600);
-  const body = (await page.innerText('#main')).replace(/\s+/g, ' ');
-  ok(body.includes('Refunds $120.00') && body.includes('tracking'), 'refund line tracked ($120)');
-  ok((await stats()).includes('Cash -$110.00') || (await stats()).includes('Cash −$110.00'), 'refund doesn\'t change cash');
+  const body = await text('#main');
+  ok(body.includes('Refunds $120.00') && body.includes('for your info'), 'refund line tracked ($120)');
+  ok((await stats()).includes('You have -$110.00') && (await stats()).includes('Cash -$110.00'), 'refund doesn\'t change cash');
   ok((await stats()).includes('Inventory value $200.00'), 'restocked unit back in inventory value ($200)');
   // Dashboard refunds tile
   await page.goto(BASE + '/#dashboard'); await page.waitForSelector('.tile');
@@ -57,7 +63,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   ok((await stats()).includes('$160.00'), 'edit: cash now −160');
   await page.click('[data-ru]'); await page.fill('#ur', 'test'); await page.click('#uy'); await page.waitForSelector('#uy', { state: 'detached' }); await page.waitForTimeout(400);
   ok(!(await page.textContent('#main')).includes('Return: order'), 'return undone: refund line gone');
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#lexp')]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), menu('#lexp')]);
   ok(fs.readFileSync(await dl.path(), 'utf8').includes('First pallet'), 'CSV export');
   // ---- 0032: accounts, tags, statement import, transfers, rules, balance check
   const tmp = n => path.join(OUT, n);
@@ -66,28 +72,28 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
     + '2026-12-07,-600.00,,,Payout,Completed,PAYOUT,2026-12-07\n2026-12-07,5.00,,,Promo credit,Completed,REWARD,2026-12-07\n2026-12-08,50.00,L2,O-2,Sale,Processing,SALES,\n');
   fs.writeFileSync(tmp('bank.csv'), 'Posting Date,Description,Debit,Credit\n12/08/2026,WHATNOT INC PAYOUT,,600.00\n12/09/2026,GUSTO PAYROLL 99,300.00,\n12/10/2026,ULINE SUPPLIES,"1,045.10",\n');
   await page.selectOption('#lp', 'all'); await page.waitForTimeout(500);
-  await page.click('#limp'); await page.setInputFiles('#ifile', tmp('wn_ledger.csv')); await page.waitForSelector('#iwn');
+  await menu('#limp'); await page.setInputFiles('#ifile', tmp('wn_ledger.csv')); await page.waitForSelector('#iwn');
   let prev = (await page.innerText('#iprev')).replace(/\s+/g, ' ');
   ok(prev.includes('3 line(s)') && prev.includes('credit') && prev.includes('Processing'), 'Whatnot file: 3 lines, credit + processing left out: ' + prev);
   await page.click('#igo'); await page.waitForSelector('#igo', { state: 'detached' }); await page.waitForTimeout(500);
-  await page.click('#limp'); await page.setInputFiles('#ifile', tmp('bank.csv')); await page.waitForSelector('#mdeb');
+  await menu('#limp'); await page.setInputFiles('#ifile', tmp('bank.csv')); await page.waitForSelector('#mdeb');
   prev = (await page.innerText('#iprev')).replace(/\s+/g, ' ');
   ok(prev.includes('3 line(s)') && prev.includes('+$600.00') && prev.includes('$1,345.10') === false && prev.includes('1345.10'), 'bank file: debit/credit columns read: ' + prev);
   await page.click('#igo'); await page.waitForSelector('#igo', { state: 'detached' }); await page.waitForTimeout(500);
-  let body2 = (await page.innerText('#main')).replace(/\s+/g, ' ');
-  ok(body2.includes('to Bank') && body2.includes('from Whatnot balance'), 'payout paired as a transfer both ways');
-  ok(body2.includes('Transfers $600.00'), 'transfer shown apart, not income');
-  ok(body2.includes('Income $890.00'), 'income = TikTok payout 90 + Whatnot sale 800 (payout not counted twice): ' + body2.slice(0, 900));
-  ok(body2.includes('2 line(s) need review'), 'label adjustment + Uline need review');
+  let body2 = await text('#main');
+  ok((await page.locator('#ltable tr', { hasText: 'Whatnot balance → Bank' }).count()) === 1, 'payout is one line in the list: Whatnot balance → Bank');
+  ok(body2.includes('Moved between accounts $600.00'), 'transfer shown apart, not income');
+  ok(body2.includes('Came in $890.00'), 'income = TikTok payout 90 + Whatnot sale 800 (payout not counted twice): ' + body2.slice(0, 900));
+  ok(body2.includes('2 line(s) not sorted yet'), 'label adjustment + Uline need review');
   // re-import: nothing doubles
-  await page.click('#limp'); await page.setInputFiles('#ifile', tmp('bank.csv')); await page.waitForSelector('#mdeb'); await page.click('#igo'); await page.waitForSelector('#igo', { state: 'detached' }); await page.waitForTimeout(500);
-  ok((await page.innerText('#main')).includes('2 line(s) need review'), 're-import adds nothing');
+  await menu('#limp'); await page.setInputFiles('#ifile', tmp('bank.csv')); await page.waitForSelector('#mdeb'); await page.click('#igo'); await page.waitForSelector('#igo', { state: 'detached' }); await page.waitForTimeout(500);
+  ok((await page.innerText('#main')).includes('2 line(s) not sorted yet'), 're-import adds nothing');
   // sort the Uline line and make a rule
   await page.locator('tr', { hasText: 'ULINE SUPPLIES' }).locator('[data-le]').click();
   await page.selectOption('#lc', 'Shipping & supplies'); await page.fill('#ltg', 'Supplies'); await page.check('#lmr'); await page.fill('#lmt', 'ULINE'); await page.click('#lsv');
   await page.waitForSelector('#lsv', { state: 'detached' }); await page.waitForTimeout(500);
-  ok((await page.innerText('#main')).includes('1 line(s) need review'), 'one left to review');
-  await page.click('#lrules'); await page.waitForSelector('#rm');
+  ok((await page.innerText('#main')).includes('1 line(s) not sorted yet'), 'one left to review');
+  await menu('#lrules'); await page.waitForSelector('#rm');
   ok((await page.innerText('.modal')).includes('ULINE'), 'rule saved'); await page.click('.modal [data-close]');
   // tag filter
   await page.selectOption('#ltag', 'Gusto'); await page.waitForTimeout(500);
@@ -99,11 +105,42 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   await page.click('.modal [data-close]'); await page.waitForTimeout(500);
   ok((await page.innerText('#laccts')).includes('Matches the statement'), 'Whatnot balance matches');
   // manual transfer: pay the card from the bank
-  await page.click('#ladd'); await page.click('#ld button[data-v="transfer"]'); await page.fill('#lam', '100');
+  await menu('#lmove'); await page.selectOption('#lac', { label: 'Bank' }); await page.fill('#lam', '100');
   await page.selectOption('#loa', { label: 'Business card' }); await page.fill('#lds', 'Card bill'); await page.click('#lsv');
   await page.waitForSelector('#lsv', { state: 'detached' }); await page.waitForTimeout(500);
   ok((await page.innerText('#laccts')).replace(/\s+/g, ' ').includes('Business card $100.00'), 'card got the transfer');
-  { const b = (await page.innerText('#main')).replace(/\s+/g, ' '); ok(b.includes('Transfers $700.00'), 'still not income: ' + b.slice(0, 1200)); }
+  { const b = await text('#main'); ok(b.includes('Moved between accounts $700.00'), 'still not income: ' + b.slice(0, 1200)); }
+  // the first real one: $1,000 of packing material, paid from the bank
+  const outBefore = Number((await text('#tout')).match(/Went out \$([\d.]+)/)[1]);
+  await page.click('#ladd');
+  ok((await page.locator('.modal input:visible, .modal select:visible').count()) === 5, 'Add expense asks for 5 things');
+  await page.fill('#lam', '1,000'); await page.fill('#lds', 'Packing material'); await page.click('#lsv');
+  ok((await page.textContent('#le')) === 'Pick a type', 'type is never guessed'); await page.waitForTimeout(900);
+  await page.selectOption('#lc', 'Shipping & supplies'); await page.click('#lsv'); await saved();
+  ok(Math.abs(Number((await text('#tout')).match(/Went out \$([\d.]+)/)[1]) - outBefore - 1000) < 0.005, 'Went out up by exactly $1,000');
+  { const row = await text('#ltable tr:has-text("Packing material")'); ok(row.includes('Packing & shipping supplies') && row.includes('-$1000.00') && row.includes('Bank'), 'expense line: ' + row); }
+  // starting balance: type what's there now, the balance then matches; profit doesn't move
+  const inBefore = await text('#tin'), outNow = await text('#tout');
+  await menu('#lstart'); await page.fill('.modal .f:has-text("Bank") input', '2,500'); await page.fill('.modal .f:has-text("Business card") input', '40');
+  ok((await page.innerText('.modal')).includes('so it starts at'), 'shows how it gets there');
+  await page.click('#ssv'); await page.waitForSelector('#ssv', { state: 'detached' }); await page.waitForTimeout(500);
+  { const a = await text('#laccts'); ok(a.includes('Bank $2500.00') && a.includes('Business card -$40.00'), 'accounts now match what was typed: ' + a); }
+  ok(await text('#tin') === inBefore && await text('#tout') === outNow, 'starting balance is not income or expense');
+  await menu('#lstart'); await page.waitForSelector('#ssv'); ok((await page.locator('.modal [data-now]').count()) === 1 && (await page.locator('.modal [data-oe]').count()) === 2, 'set once: then it offers Edit, not a second one');
+  await page.click('.modal [data-close]');
+  // one account only, and back
+  await page.selectOption('#lacc', { label: 'Bank' }); await page.waitForSelector('#lclear'); await page.click('#lclear'); await page.waitForSelector('#lclear', { state: 'detached' });
+  if (process.env.SHOTS) {
+    const shot = async n => page.screenshot({ path: process.env.SHOTS + n });
+    await page.click('#lmore > summary'); await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(200); await shot('/page.png');
+    await page.click('#lmenu > summary'); await shot('/menu.png'); await page.click('#lmenu > summary');
+    await page.click('#ladd'); await shot('/add.png'); await page.click('.modal [data-close]');
+    await menu('#lmove'); await shot('/move.png'); await page.click('.modal [data-close]');
+    await menu('#lstart'); await page.waitForSelector('#ssv'); await shot('/start.png'); await page.click('.modal [data-close]');
+    await page.click('#lmore > summary'); await page.locator('#lmore').scrollIntoViewIfNeeded(); await page.evaluate(() => scrollTo(0, 9999)); await shot('/more.png');
+    await page.setViewportSize({ width: 390, height: 800 }); await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(200); await shot('/phone.png');
+    await page.click('#lmenu > summary'); await shot('/phonemenu.png');
+  }
   ok(errs.length === 0, 'no page errors ' + errs.join(' | '));
   log('LEDGER E2E PASSED'); await browser.close(); process.exit(0);
 })().catch(e => { log(e.message); process.exit(1); });
