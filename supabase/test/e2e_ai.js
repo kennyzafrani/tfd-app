@@ -74,7 +74,7 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   const rows = page.locator('tr[data-lid]');
   ok(await rows.count() === 3, 'draft lot has 3 rows');
   ok(await rows.nth(0).locator('[data-f="unit_cost_cents"]').inputValue() === '40.50', 'cost carried over in dollars');
-  ok(await rows.nth(0).locator('[data-f="received_qty"]').inputValue() === '2' && await rows.nth(0).locator('[data-f="invoiced_qty"]').inputValue() === '2', 'one quantity on the sheet = both received and invoiced (Kenny, Dec 25)');
+  ok(await rows.nth(0).locator('[data-f="received_qty"]').inputValue() === '2' && await rows.nth(0).locator('[data-f="invoiced_qty"]').count() === 0 && (await page.evaluate(() => rpc('tfd_receipt', { p_id: Number(location.hash.split('/').pop()) }))).lines[0].invoiced_qty === 2, 'no Invoiced column; invoiced follows received behind the scenes (Kenny, Dec 25)');
   ok(await rows.nth(0).locator('[data-f="bin_code"]').inputValue() === 'Q-01', 'bin upper-cased');
   ok(await rows.nth(2).locator('[data-f="unit_cost_cents"]').inputValue() === '30.00', 'corrected cost on the draft');
   ok(await rows.nth(2).locator('[data-f="category"]').inputValue() === 'AI Cat' && await rows.nth(2).locator('[data-f="weight_oz"]').inputValue() === '2.5', 'category + weight from the chat land on the draft');

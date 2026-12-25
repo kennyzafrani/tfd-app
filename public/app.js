@@ -400,11 +400,11 @@ const REQ_GROUPS = [
   ['Lot', [['supplier', 'Supplier'], ['invoice_no', 'Invoice #'], ['received_date', 'Date received']]],
   ['Each SKU row', [['brand', 'Brand'], ['model', 'Model #'], ['color_code', 'Color code'], ['lens_size', 'Lens size'], ['upc', 'UPC'], ['name', 'Product name'],
     ['color_name', 'Color name'], ['retail', 'Retail price'], ['weight', 'Weight'], ['image_url', 'Listing image URL'], ['lot_photo', 'Lot image (internal photo of the item / box, per row)'], ['category', 'Category'],
-    ['subcategory', 'Subcategory'], ['specs', 'Specs'], ['bin', 'Bin (if off, a blank bin goes to NOT_ASSIGNED)'], ['invoiced_qty', 'Invoiced qty'], ['received_qty', 'Received qty']]],
+    ['subcategory', 'Subcategory'], ['specs', 'Specs'], ['bin', 'Bin (if off, a blank bin goes to NOT_ASSIGNED)'], ['received_qty', 'Received qty']]],
 ];
 // Lot defaults (0035): [setting key, label, placeholder]. No UPC / received qty / unit cost (Kenny, Dec 24).
 const LOT_DEFAULTS = [['supplier', 'Supplier (new lot)'], ['brand', 'Brand'], ['model', 'Model #'], ['color_code', 'Color code'], ['color_name', 'Color name'],
-  ['lens_size', 'Lens size'], ['invoiced_qty', 'Invoiced qty', 'no default (whole number)'], ['retail', 'Retail price $', 'no default (e.g. 149.00)'],
+  ['lens_size', 'Lens size'], ['retail', 'Retail price $', 'no default (e.g. 149.00)'],
   ['weight', 'Weight oz', 'no default (category weight applies)'], ['image_url', 'Listing image URL'], ['category', 'Category'], ['subcategory', 'Subcategory'],
   ['specs', 'Specs'], ['bin', 'Bin']];
 async function secInventory(el) {
@@ -442,10 +442,9 @@ async function secInventory(el) {
   };
   $('#lds').onclick = e => {
     const v = Object.fromEntries(LOT_DEFAULTS.map(([k]) => [k, $('#ld_' + k).value.trim()]));
-    v.retail = v.retail.replace(/^\$/, ''); v.bin = v.bin.toUpperCase();
+    v.retail = v.retail.replace(/^\$/, ''); v.bin = v.bin.toUpperCase(); v.invoiced_qty = '';   // no Invoiced column any more (Dec 25): always blank
     if (v.retail && !/^\d{1,7}(\.\d{1,2})?$/.test(v.retail)) return toast('Retail price must be dollars, like 149.00', true);
     if (v.weight && !/^\d{1,4}(\.\d{1,2})?$/.test(v.weight)) return toast('Weight must be ounces, like 3.5', true);
-    if (v.invoiced_qty && !/^\d{1,6}$/.test(v.invoiced_qty)) return toast('Invoiced qty must be a whole number', true);
     saveSetting('lot_defaults', v, e.target);
   };
   $('#airs').onclick = e => {

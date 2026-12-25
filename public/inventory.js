@@ -120,7 +120,9 @@ async function fillPhotoCells(root, r, reload) {
 
 // ================================================================ Lots
 // receiver fills the first 4, then Bin; the rest is filled from the invoice. Supplier, Invoice # and Date are entered once on the lot, not per row.
-const TEMPLATE_COLS = ['Brand', 'UPC', 'Model #', 'Received Qty', 'Bin', 'Unit Cost', 'Color Code', 'Color Name', 'Lens Size', 'Invoiced Qty',
+// Kenny (Dec 25): no Invoiced column anywhere on screen; a row's invoiced qty always follows its received qty (0 on a not-on-invoice row)
+const invFor = l => l.not_on_invoice ? 0 : (l.received_qty ?? null);
+const TEMPLATE_COLS = ['Brand', 'UPC', 'Model #', 'Received Qty', 'Bin', 'Unit Cost', 'Color Code', 'Color Name', 'Lens Size',
   'Retail Price', 'Weight (oz)', 'Category', 'Subcategory', 'Specs', 'Image URL', 'Not on invoice'];   // Not on invoice: "yes" for a substitute / extra item (cost may stay blank)   // the product name is made from brand, model, color and size
 const COL_KEYS = { 'supplier': 'supplier', 'invoice #': 'invoice_no', 'invoice': 'invoice_no', 'date': 'date', 'brand': 'brand', 'model #': 'model', 'model': 'model',
   'color code': 'color_code', 'lens size': 'lens_size', 'upc': 'upc', 'product name': 'name', 'color name': 'color_name', 'invoiced qty': 'invoiced_qty', 'quantity': 'invoiced_qty',
@@ -139,8 +141,9 @@ function templateToLines(rows) {
     const { supplier, invoice_no, date, ...rest } = o;
     if (!Object.values(rest).some(Boolean)) return;
     try {
+      const rq = intIn(o.received_qty, 'Received qty') ?? intIn(o.invoiced_qty, 'Quantity'), noi = /^(y|yes|x|true|1)$/i.test(o.not_on_invoice || '');   // one quantity column = received
       lines.push({ brand: o.brand, model: o.model, color_code: o.color_code, lens_size: o.lens_size, upc: o.upc, name: o.name, color_name: o.color_name,
-        invoiced_qty: intIn(o.invoiced_qty, 'Invoiced qty'), received_qty: intIn(o.received_qty, 'Received qty'), unit_cost_cents: dollarsIn(o.unit_cost),
+        invoiced_qty: invFor({ not_on_invoice: noi, received_qty: rq }), received_qty: rq, unit_cost_cents: dollarsIn(o.unit_cost),
         retail_cents: dollarsIn(o.retail), weight_oz: numIn(o.weight_oz, 'Weight'), category: o.category, subcategory: o.subcategory, specs: o.specs, image_url: o.image_url, bin_code: o.bin_code,
         not_on_invoice: /^(y|yes|x|true|1)$/i.test(o.not_on_invoice || '') });
     } catch (e) { throw new Error('Row ' + (i + 2) + ': ' + e.message); }
@@ -390,7 +393,7 @@ const aiCsvCell = v => { const s = v === null || v === undefined ? '' : String(v
 function aiLines(rows) {
   const cents = v => v === null || v === undefined || Number.isNaN(Number(v)) ? null : Math.round(Number(v) * 100);
   return rows.map(r => ({ brand: r.brand, upc: r.upc, model: r.model, color_code: r.color_code, color_name: r.color_name, lens_size: r.lens_size,
-    invoiced_qty: r.invoiced_qty, received_qty: r.received_qty, unit_cost_cents: cents(r.unit_cost), retail_cents: cents(r.retail),
+    invoiced_qty: invFor(r), received_qty: r.received_qty, unit_cost_cents: cents(r.unit_cost), retail_cents: cents(r.retail),
     bin_code: r.bin ? String(r.bin).toUpperCase() : null, specs: r.specs, not_on_invoice: !!r.not_on_invoice,
     category: r.category, subcategory: r.subcategory, weight_oz: r.weight_oz, image_url: r.image_url }));
 }
@@ -435,18 +438,18 @@ function aiReceive(typed, preset) {   // preset {files, text}: opened by the AI 
   };
   const draw = () => {
     const rows = st.rows, sum = k => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
-    const flagged = r => r.note || r.not_on_invoice || (r.received_qty !== null && r.invoiced_qty !== null && r.received_qty !== r.invoiced_qty);
+    const flagged = r => r.note || r.not_on_invoice;
     q('#aiq').innerHTML = st.qs.length ? `<div class="note warn"><b>${st.qs.length} thing${st.qs.length === 1 ? '' : 's'} to check</b><ul style="margin:6px 0 0 18px;padding:0">${st.qs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
     q('#aisum').innerHTML = rows.length || st.sheet.rows ? `<b>${rows.length} rows, ${sum('received_qty')} units received</b>${st.sheet.rows ? ` · count sheet${st.names.length > 1 ? 's' : ''}: ${st.sheet.rows} rows, ${st.sheet.units} units${rows.length !== st.sheet.rows || sum('received_qty') !== st.sheet.units ? ' <b style="color:var(--warn)">(different: check what changed)</b>' : ''}` : ''}` : '';
     const shown = rows.slice(0, AI_SHOW);
-    q('#aitbl').innerHTML = rows.length ? `<tr><th>#</th><th>Brand</th><th>Model #</th><th>Color</th><th>Size</th><th>UPC</th><th>Invoiced</th><th>Received</th><th>Unit cost</th><th>Retail</th><th>Bin</th><th>Category</th><th>Flag</th></tr>
+    q('#aitbl').innerHTML = rows.length ? `<tr><th>#</th><th>Brand</th><th>Model #</th><th>Color</th><th>Size</th><th>UPC</th><th>Received</th><th>Unit cost</th><th>Retail</th><th>Bin</th><th>Category</th><th>Flag</th></tr>
       ${shown.map(r => `<tr data-air="${r.n}"${flagged(r) ? ' style="background:var(--warn-bg)"' : ''}><td>${r.n}</td><td>${v(r.brand)}</td><td>${v(r.model)}</td>
-        <td>${v([r.color_code, r.color_name].filter(Boolean).join(' '))}</td><td>${v(r.lens_size)}</td><td class="mono">${v(r.upc)}</td><td>${v(r.invoiced_qty)}</td><td>${v(r.received_qty)}</td>
+        <td>${v([r.color_code, r.color_name].filter(Boolean).join(' '))}</td><td>${v(r.lens_size)}</td><td class="mono">${v(r.upc)}</td><td>${v(r.received_qty)}</td>
         <td class="mono">${r.not_on_invoice && r.unit_cost == null ? 'pending' : usd(r.unit_cost)}</td><td class="mono">${usd(r.retail)}</td><td>${v(r.bin)}</td>
         <td class="small">${v([r.category, r.subcategory].filter(Boolean).join(' / '))}${r.weight_oz != null ? ' · ' + esc(String(r.weight_oz)) + ' oz' : ''}</td>
         <td class="small">${r.not_on_invoice ? '<b>Not on invoice</b> ' : ''}${esc(r.note || '')}</td></tr>`).join('')}
-      ${rows.length > AI_SHOW ? `<tr><td></td><td colspan="12" class="muted">+ ${rows.length - AI_SHOW} more rows not shown here. All of them go to the draft lot.</td></tr>` : ''}
-      <tr><td></td><td colspan="5"><b>${rows.length} rows</b></td><td><b>${rows.some(r => r.invoiced_qty != null) ? sum('invoiced_qty') : ''}</b></td><td><b>${sum('received_qty')}</b></td><td colspan="5"></td></tr>` : '';
+      ${rows.length > AI_SHOW ? `<tr><td></td><td colspan="11" class="muted">+ ${rows.length - AI_SHOW} more rows not shown here. All of them go to the draft lot.</td></tr>` : ''}
+      <tr><td></td><td colspan="5"><b>${rows.length} rows</b></td><td><b>${sum('received_qty')}</b></td><td colspan="5"></td></tr>` : '';
     q('#aicost').textContent = st.turns.length ? `AI cost for this chat so far: about $${st.cost.toFixed(2)}. Blank cells get your Lot defaults (Settings → Inventory) when the draft is made.` : '';
     q('#aigo').disabled = !rows.length || st.busy;
   };
@@ -567,7 +570,7 @@ function aiReceive(typed, preset) {   // preset {files, text}: opened by the AI 
 const LOT_COLS = [
   ['brand', 'Brand', 'combo', 'brand', 130], ['upc', 'UPC', 'text', 'upc', 140], ['model', 'Model #', 'combo', 'model', 120], ['received_qty', 'Received', 'int', 'received_qty', 80],
   ['bin_code', 'Bin', 'combo', 'bin', 120], ['unit_cost_cents', 'Unit cost $', 'money', 'cost', 95], ['color_code', 'Color code', 'combo', 'color_code', 100],
-  ['color_name', 'Color name', 'combo', 'color_name', 130], ['lens_size', 'Lens size', 'combo', 'lens_size', 80], ['invoiced_qty', 'Invoiced', 'int', 'invoiced_qty', 80], ['not_on_invoice', 'Not on invoice', 'bool', 'not_on_invoice', 70],
+  ['color_name', 'Color name', 'combo', 'color_name', 130], ['lens_size', 'Lens size', 'combo', 'lens_size', 80], ['not_on_invoice', 'Not on invoice', 'bool', 'not_on_invoice', 70],
   ['retail_cents', 'Retail $', 'money', 'retail', 95], ['weight_oz', 'Weight oz', 'num', 'weight', 85], ['category', 'Category', 'combo', 'category', 160],
   ['subcategory', 'Subcategory', 'combo', 'subcategory', 130], ['specs', 'Specs', 'combo', 'specs', 150], ['image_url', 'Listing image URL', 'text', 'image_url', 190],
   ['name', 'Product name (auto)', 'auto', 'name', 260]];
@@ -581,7 +584,7 @@ function cellRead(c, raw) {
   const s = String(raw).trim(); return s === '' ? null : (c[0] === 'bin_code' ? s.toUpperCase() : s);
 }
 function lineFields(l) {
-  const o = {}; LOT_COLS.forEach(([k]) => o[k] = l[k]);
+  const o = {}; LOT_COLS.forEach(([k]) => o[k] = l[k]); o.invoiced_qty = invFor(o);
   return { ...o, lists: l.lists || [], map_sku: l.map_sku, confirmed_new: l.confirmed_new, update_catalog: l.update_catalog };
 }
 const candText = c => `${esc(c.sku)} · ${esc(prodSub(c) || c.name || '')}${c.upc ? ' · UPC ' + esc(c.upc) : ''} · ${c.on_hand} on hand`;
@@ -771,6 +774,7 @@ async function lotView(el, id) {
         if (c[2] === 'money' && v !== '') { const d = dollarsIn(v); if (d == null) throw new Error('Enter a dollar amount'); v = String(d); }
         await chain;
         const x = await rpc('tfd_receipt_column_set', { p_id: id, p_field: c[0], p_value: v, p_only_empty: m.querySelector('#ce').checked });
+        if (c[0] === 'received_qty') await rpc('tfd_receipt_column_set', { p_id: id, p_field: 'invoiced_qty', p_value: v, p_only_empty: m.querySelector('#ce').checked });   // invoiced follows received
         m.remove(); toast(`${c[1]} set on ${x.rows} row(s)`); reload();
       } catch (e) { m.querySelector('#cerr').textContent = e.message; }
     };
