@@ -92,7 +92,7 @@ async function supabase(req, res, url) {
         add: [{ brand: 'Extrabrand', upc: '555000111222', model: 'EX-1', color_code: '', color_name: '', lens_size: '', invoiced_qty: '1', received_qty: '1', unit_cost: '12.5', retail: '', bin: '', specs: '', category: '', subcategory: '', weight_oz: '', image_url: '', not_on_invoice: false, note: '' }] };
     } else {
       const r1 = findRow(/RB-T1/), r2 = findRow(/RB-T2/), r3 = findRow(/OB-9/);
-      out = userTurns === 1
+      out = r1 === null ? { ...E, reply: 'I checked the rows the app loaded. Nothing to change.' } : userTurns === 1
         ? { ...E, reply: 'I read the count sheet: 3 products, 4 units. OB-9 has no cost.', questions: ['OB-9 Gold has no unit cost on the sheet.'],
             set: [{ rows: [r1], field: 'model', value: 'RB-T1' }, { rows: [r1], field: 'color_code', value: '901' }, { rows: [r1], field: 'lens_size', value: '50' }, { rows: [r1], field: 'color_name', value: 'Black' },
               { rows: [r1], field: 'bin', value: 'q-01' }, { rows: [r2], field: 'model', value: 'RB-T2' }, { rows: [r3], field: 'model', value: 'OB-9' }, { rows: [r3], field: 'color_name', value: 'Gold' }, { rows: [r3], field: 'note', value: 'no cost on the sheet' }] }

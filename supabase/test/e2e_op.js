@@ -101,6 +101,22 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   const shows = await page.evaluate(() => rpc('tfd_shows'));
   ok(JSON.stringify(shows).includes('Operator test show'), 'the show exists');
 
+  // a supplier's own invoice layout (synthetic, same shape as a real one): Barcode / Nome brand / DESCRIPTION / QUANTITY / PRICE,
+  // a totals line at the bottom, model+color+size packed in the description, two rows that are the same product
+  const vend = await page.evaluate(() => aiSheet('\uFEFFBarcode,Nome brand,DESCRIPTION,COO,TYPE,QUANTITY,MATERIAL,PRICE ,TOTAL \n' +
+    '700000000011,Testbrand,TBR FRAME TB 0018 FWM 49 19 145,CN,FRAME,2,PLASTIC, $30.46 , $60.92 \n' +
+    '700000000028,Otherbrand,OTB SUN OB1076-N 52E 54 22 145,IT,SUN,1,PLASTIC, $85.68 , $85.68 \n' +
+    '700000000035,Otherbrand,OTB SUN OB0528 50F 70 5 120,IT,SUN,1,PLASTIC, $10.00 , $10.00 \n' +
+    '700000000042,Otherbrand,OTB SUN OB0528 50F 70 5 120,IT,SUN,1,PLASTIC, $12.00 , $12.00 \n' +
+    '700000000059,Clipco,CLC CLIP-ON CLX14CC99PLA0011045 00 00 000,IT,CLIP-ON,3,PLASTIC, $5.00 , $15.00 \n' +
+    ',,,,,8,,," $183.60 "\n'));
+  ok(vend && vend.rows.length === 5 && vend.totals.length === 1 && vend.totals[0].qty === 8, 'vendor file: 5 products loaded, the totals line left out (8 units)');
+  ok(vend.rows[0].brand === 'Testbrand' && vend.rows[0].upc === '700000000011' && vend.rows[0].unit_cost === 30.46 && vend.rows[0].invoiced_qty === 2 && vend.rows[0].received_qty === 2, 'Barcode / Nome brand / PRICE / QUANTITY understood; one quantity = invoiced and received');
+  ok(vend.rows[0].model === 'TB 0018' && vend.rows[0].color_code === 'FWM' && vend.rows[0].lens_size === '49' && vend.rows[1].model === 'OB1076-N' && vend.rows[2].lens_size === '70', 'description split into model / color / size where it fits exactly');
+  ok(vend.rows[4].model === 'CLC CLIP-ON CLX14CC99PLA0011045 00 00 000' && vend.split.left.length === 1, 'a description that doesn\'t fit is left whole for the AI');
+  ok(vend.dups.length === 1 && vend.dups[0].join() === '2,3', 'two rows that are the same product are flagged');
+  ok(vend.extra.includes('COO') && vend.extra.includes('TYPE') && vend.extra.includes('DESCRIPTION (as on the file)'), 'the file\'s other columns are kept for the AI');
+
   // receiving from files attached in the chat → the receiving window → draft lot → the operator hears about it
   const csv = path.join(OUT, 'op_count.csv');
   fs.writeFileSync(csv, 'Brand,Model / Name,UPC,Received Qty,Unit Cost\nTestbrand,RB-T1 901 50 Black,0012345000017,2,40.5\nTestbrand,RB-T2,123456789012,1,20\nTestbrand,OB-9,555000111333,1,\n');

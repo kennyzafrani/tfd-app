@@ -48,10 +48,10 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   let last = await lastCall();
   ok(last.turns.length === 1 && last.turns[0].files[0].media_type === 'text/plain', 'Excel sent as text');
   ok(last.turns[0].files[0].text.includes('0012345000017') && last.turns[0].files[0].text.includes('"RB-T2 002 52 Tortoise, ""Havana"""'), 'UPC zeros kept; commas and quotes escaped');
-  ok(last.turns[0].text.startsWith("Here's today's count from the receiver\n\n[App] I loaded receiver_count_sample.xlsx myself") && last.turns[0].text.includes('rows #1–#3 (3 rows, 4 units)'), 'message sent with the app note: ' + last.turns[0].text.slice(0, 160));
+  ok(last.turns[0].text.startsWith("Here's today's count from the receiver\n\n[App] I loaded receiver_count_sample.xlsx myself") && last.turns[0].text.includes('rows #1–#3 (3 rows, 4 units, '), 'message sent with the app note: ' + last.turns[0].text.slice(0, 160));
   ok(last.turns[0].text.includes('only ONE quantity per item, it is both invoiced_qty and received_qty') && last.turns[0].text.includes('Supplier and invoice # are optional'), 'fixed receiving rules sent with the first message');
   ok(last.turns[0].files[0].text.startsWith('#,brand,upc,model,invoiced_qty,received_qty,unit_cost\n1,'), 'AI gets the numbered copy of the rows as loaded');
-  ok((await page.textContent('#aichat')).includes('Loaded receiver_count_sample.xlsx: 3 rows, 4 units'), 'app says what it loaded');
+  ok((await page.textContent('#aichat')).includes('Loaded receiver_count_sample.xlsx: 3 rows, 4 units, '), 'app says what it loaded');
   ok((await page.textContent('#aichat')).includes('3 products, 4 units'), 'AI reply shows in the chat');
   ok(await page.locator('#aitbl tr[data-air]').count() === 3, '3 rows shown');
   ok((await page.textContent('#aiq')).includes('OB-9 Gold has no unit cost'), 'open question shown');
