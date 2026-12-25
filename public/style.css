@@ -297,3 +297,12 @@ main.loading{display:none}
 .stalepage{position:relative;opacity:.72;pointer-events:none;user-select:none}
 .stalebar{position:absolute;top:4px;right:16px;z-index:5;padding:3px 10px;border-radius:6px;background:var(--line);color:var(--muted,#666);font-size:12px;width:max-content}
 .growfoot{padding:10px 0;text-align:center}
+
+/* ledger */
+.ledtop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ledtop .panel { margin: 0; }
+.ledtop .big { font-size: 1.7rem; }
+@media (max-width: 760px) { .ledtop { grid-template-columns: minmax(0, 1fr); } }
+details.ms .ledmenu { left: auto; right: 0; }
+.ledmenu .btn { border: 0; text-align: left; }
+#lmore > summary { cursor: pointer; font-weight: 600; }

@@ -45,7 +45,7 @@ async function showList(main, deleted) {
     ${shows.map(s => `<tr class="${deleted ? '' : 'click'}" data-show="${s.id}">${admin && !deleted ? `<td data-cb><input type="checkbox" data-sel="${s.id}" ${s.status === 'finalized' || s.status === 'matched' ? 'disabled title="Unfinalize first"' : ''}></td>` : ''}
       <td class="small" style="white-space:nowrap">${new Date(s.started_at || s.created_at).toLocaleDateString()}</td>
       <td><b>${esc(s.label)}</b></td><td>${s.type === 'listed' ? 'Listed' : 'Live mapping'}</td><td>${platName(s.platform)}</td>
-      <td>${pctTxt(s.fee_bp)}</td><td class="small">${s.lineup.map(esc).join(', ')}</td><td>${s.pulls}</td><td>${s.hours ? Number(s.hours).toFixed(2) : '—'}</td>
+      <td>${pctTxt(s.fee_bp)}</td><td class="small">${s.lineup.map(esc).join(', ')}</td><td>${n0(s.pulls)}</td><td>${s.hours ? Number(s.hours).toFixed(2) : '—'}</td>
       <td>${deleted ? `<div class="small">${when(s.deleted_at)} by ${esc(s.deleted_by)}<div class="muted">${esc(s.deleted_reason || '')}</div></div><button class="btn sm" data-rs="${s.id}">Restore</button>` : stageTag(s.status)}</td></tr>`).join('')
       || `<tr><td colspan="10" class="muted">${deleted ? 'Nothing deleted.' : 'No shows yet.' + (admin ? ' Click New show.' : '')}</td></tr>`}</table></div></div>`;
   if (!deleted) main.querySelectorAll('tr[data-show]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-cb]')) return; location.hash = '#shows/' + tr.dataset.show; });
@@ -54,18 +54,18 @@ async function showList(main, deleted) {
   if ($('#sall')) $('#sall').onchange = e => { main.querySelectorAll('[data-sel]:not([disabled])').forEach(cb => { cb.checked = e.target.checked; cb.onchange(); }); };
   if ($('#dsel')) $('#dsel').onclick = () => {
     const picked = shows.filter(s => sel.has(s.id)), held = picked.reduce((a, s) => a + s.pulls, 0);
-    const m = modal(`<h2>Delete ${picked.length} show${picked.length > 1 ? 's' : ''}?</h2><p>${picked.map(s => esc(s.label)).join(', ')}</p>
-      <p>${held ? `<b>${held}</b> held unit(s) go back to available.` : 'Nothing is held.'} The show is hidden, not erased: restore it any time from <b>Deleted</b>.</p>
+    const m = modal(`<h2>Delete ${n0(picked.length)} show${picked.length > 1 ? 's' : ''}?</h2><p>${picked.map(s => esc(s.label)).join(', ')}</p>
+      <p>${held ? `<b>${n0(held)}</b> held unit(s) go back to available.` : 'Nothing is held.'} The show is hidden, not erased: restore it any time from <b>Deleted</b>.</p>
       <label class="f">Reason<input id="dr" class="inp" placeholder="e.g. test show"></label><div class="err" id="de"></div>
       <div class="actions"><button class="btn danger" id="dy">Delete</button></div>`);
     m.querySelector('#dy').onclick = async () => {
-      try { const r = await rpc('tfd_show_delete', { p_ids: [...sel], p_reason: m.querySelector('#dr').value }); m.remove(); toast(`Deleted ${r.deleted} show(s)`); renderShows(); }
+      try { const r = await rpc('tfd_show_delete', { p_ids: [...sel], p_reason: m.querySelector('#dr').value }); m.remove(); toast(`Deleted ${n0(r.deleted)} show(s)`); renderShows(); }
       catch (e) { m.querySelector('#de').textContent = e.message; }
     };
   };
   main.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => {
     const s = shows.find(x => x.id === Number(b.dataset.rs));
-    const m = modal(`<h2>Restore ${esc(s.label)}?</h2><p>It comes back with its ${s.pulls} pull(s) held again (only if there's enough stock).</p>
+    const m = modal(`<h2>Restore ${esc(s.label)}?</h2><p>It comes back with its ${n0(s.pulls)} pull(s) held again (only if there's enough stock).</p>
       <label class="f">Reason<input id="rr" class="inp"></label><div class="err" id="re"></div><div class="actions"><button class="btn primary" id="ry">Restore</button></div>`);
     m.querySelector('#ry').onclick = async () => { try { await rpc('tfd_show_restore', { p_id: s.id, p_reason: m.querySelector('#rr').value }); m.remove(); toast('Restored'); location.hash = '#shows/' + s.id; } catch (e) { m.querySelector('#re').textContent = e.message; } };
   });
@@ -179,7 +179,7 @@ async function exportListing(s, done) {
     const d = await rpc('tfd_show_export', { p_show: s.id, p_confirm: confirm });
     if (d.needs_confirm) {
       const m = modal(`<h2>This may oversell</h2><p>For these SKUs, what you're listing plus what other unfinished shows listed or hold is more than you have:</p>
-        <table><tr><th>SKU</th><th>Listing</th><th>Other shows</th><th>Held</th><th>On hand</th></tr>${d.warnings.map(w => `<tr><td class="mono">${w.sku}</td><td>${w.exporting}</td><td>${w.other_shows}</td><td>${w.held}</td><td>${w.on_hand}</td></tr>`).join('')}</table>
+        <table><tr><th>SKU</th><th>Listing</th><th>Other shows</th><th>Held</th><th>On hand</th></tr>${d.warnings.map(w => `<tr><td class="mono">${w.sku}</td><td>${n0(w.exporting)}</td><td>${n0(w.other_shows)}</td><td>${n0(w.held)}</td><td>${n0(w.on_hand)}</td></tr>`).join('')}</table>
         <p class="muted small">It never blocks. If you continue, the export is logged with this warning.</p><div class="actions"><button class="btn primary" id="yu">Yes, I understand</button></div>`);
       m.querySelector('#yu').onclick = async () => { m.remove(); try { await run(true); } catch (e) { toast(e.message, true); } };
       return;
@@ -236,7 +236,7 @@ async function liveScreen(main, s) {
     $('#cv2').textContent = sv.counts.total + q.length;
     const ob = sv.open_bundle;
     if ($('#bd')) { $('#bd').textContent = ob ? `Close bundle #${ob}` : 'Start bundle'; $('#bd').classList.toggle('primary', !!ob); }
-    $('#bbar').innerHTML = ob ? `<div class="note warn big" style="margin-top:10px"><b>Framedrop Bundle #${ob} is open</b> · ${sv.counts.open_bundle_items || 0} frame(s)${sv.counts.open_bundle_floor ? ` · bundle floor <b>$${Math.round(sv.counts.open_bundle_floor / 100)}</b>` : ''}. Every scan goes into this bundle until you click Close bundle.</div>` : '';
+    $('#bbar').innerHTML = ob ? `<div class="note warn big" style="margin-top:10px"><b>Framedrop Bundle #${ob} is open</b> · ${n0(sv.counts.open_bundle_items || 0)} frame(s)${sv.counts.open_bundle_floor ? ` · bundle floor <b>$${n0(Math.round(sv.counts.open_bundle_floor / 100))}</b>` : ''}. Every scan goes into this bundle until you click Close bundle.</div>` : '';
     $('#scan').placeholder = ob ? `Scan the next frame for Bundle #${ob}` : listed ? (L.winMode ? 'Scan the item the buyer picked (records the win)' : 'Scan or type a SKU to look it up') : 'Scan or type a SKU, then Enter';
     if (!listed) {   // Run again = the last item pulled, if there's still one to run
       const lastQ = q[q.length - 1], lastP = sv.pulls.find(p => p.status !== 'void' && p.kind !== 'win' && p.kind !== 'bundle');
@@ -246,7 +246,7 @@ async function liveScreen(main, s) {
       $('#againl').textContent = !last ? 'Run again repeats the last item pulled.' : `Last: ${last} ${c ? c.name || [c.brand, c.model].filter(Boolean).join(' ') : ''} · ${left > 0 ? left + ' left' : 'out of stock'}`;
     }
     const sy = $('#sync');
-    sy.textContent = L.sync === 'off' ? `Offline · ${q.length} waiting` : q.length ? `Saving ${q.length}…` : 'All saved';
+    sy.textContent = L.sync === 'off' ? `Offline · ${n0(q.length)} waiting` : q.length ? `Saving ${n0(q.length)}…` : 'All saved';
     sy.className = 'pill ' + (L.sync === 'off' ? 'bad' : q.length ? 'warn' : 'ok');
     const rows = [...q.slice().reverse().map(x => ({ queued: true, part: sv.part, pull_no: '…', sku: x.sku, kind: x.kind, name: L.items[x.sku]?.name || '', status: 'held' })), ...sv.pulls];
     $('#pl').innerHTML = rows.slice(0, 200).map(p => `<div class="prow ${p.status === 'void' ? 'void' : ''}"><div><b>${p.kind === 'bundle' ? `Bundle #${p.bundle_no} · ${p.pull_no}` : p.kind === 'win' ? 'Win #' + p.pull_no : (sv.part > 1 || p.part > 1 ? `P${p.part} #` : '#') + p.pull_no}</b>
@@ -281,9 +281,9 @@ async function liveScreen(main, s) {
       <div class="pbrand">${esc(c.brand || '')} <span class="muted">${esc(c.model || '')}</span></div>
       <div>${esc(c.name || '')}${c.color_name || c.color_code ? ` · ${esc(c.color_name || c.color_code)}` : ''}${c.lens_size ? ` · ${esc(c.lens_size)}mm` : ''}</div>
       ${c.specs ? `<div class="muted small">${esc(c.specs)}</div>` : ''}
-      <div class="pnums"><div><span class="muted small">FLOOR</span><b class="huge">${c.floor_cents == null ? '—' : '$' + Math.round(c.floor_cents / 100)}</b></div>
-        <div><span class="muted small">RETAIL</span><b class="big">${c.retail_cents == null ? '—' : '$' + (c.retail_cents / 100).toFixed(0)}</b></div>
-        <div><span class="muted small">${extra && extra.lookup ? 'AVAILABLE' : 'LEFT AFTER THIS'}</span><b class="big">${extra && extra.left != null ? extra.left : c.available}</b></div></div>
+      <div class="pnums"><div><span class="muted small">FLOOR</span><b class="huge">${c.floor_cents == null ? '—' : '$' + n0(Math.round(c.floor_cents / 100))}</b></div>
+        <div><span class="muted small">RETAIL</span><b class="big">${c.retail_cents == null ? '—' : '$' + n0((c.retail_cents / 100).toFixed(0))}</b></div>
+        <div><span class="muted small">${extra && extra.lookup ? 'AVAILABLE' : 'LEFT AFTER THIS'}</span><b class="big">${n0(extra && extra.left != null ? extra.left : c.available)}</b></div></div>
       ${extra && extra.tags ? extra.tags : ''}</div></div>`;
 
   // ---- double-scan guard: same SKU again within 3 seconds asks first
@@ -303,7 +303,7 @@ async function liveScreen(main, s) {
     if (L.s.open_bundle) return bundleScan(sku);
     if (listed && !L.winMode) {
       try { const c = await rpc('tfd_lookup', { p_show: s.id, p_sku: sku }); msg(''); beep('ok');
-        $('#card').innerHTML = cardHtml(c, { lookup: true, tags: `${c.listed_qty != null ? `<span class="tag">Listed: ${c.listed_qty}</span>` : ''}` });
+        $('#card').innerHTML = cardHtml(c, { lookup: true, tags: `${c.listed_qty != null ? `<span class="tag">Listed: ${n0(c.listed_qty)}</span>` : ''}` });
       } catch (e) { const c = L.items[sku]; if (isNetErr(e) && c) $('#card').innerHTML = cardHtml(c, { lookup: true, tags: '<span class="tag off">offline: last known</span>' }); else { beep('bad'); msg(esc(e.message), 'bad'); } }
       return;
     }
@@ -398,7 +398,7 @@ async function liveScreen(main, s) {
   };
   $('#end').onclick = () => online(async () => {
     const held = L.s.pulls.filter(p => p.status === 'held').length;
-    const m = modal(`<h2>Conclude show?</h2><p>Scanning stops. <b>${held}</b> ${listed ? 'win(s)' : 'pull(s)'} stay held until the show is finalized.</p>
+    const m = modal(`<h2>Conclude show?</h2><p>Scanning stops. <b>${n0(held)}</b> ${listed ? 'win(s)' : 'pull(s)'} stay held until the show is finalized.</p>
       <p>Next: import the ${s.platform === 'tiktok' ? 'TikTok "To Ship"' : 'Whatnot'} CSV, enter hours for each person, then Finalize.</p>
       <p class="muted small">Ended by mistake? An admin can reopen it.</p><div class="err" id="ee"></div>
       <div class="actions"><button class="btn" data-close>Keep scanning</button><button class="btn danger" id="ey">Conclude show</button></div>`);
@@ -438,9 +438,9 @@ function showEnded(main, s) {
       <p class="muted small">${platName(s.platform)} · ${listed ? 'Listed show' : 'Live mapping'} · ${s.stock_mode === 'all' ? 'All inventory' : platName(s.platform) + ' inventory'} · ${feeTxt(s.fees)}</p></div>
       <div class="row"><button class="btn" id="dl">Download mapping file</button>${admin && !fin ? `<a class="btn" href="#shows/${s.id}/edit">Edit setup</a>` : ''}${admin && s.status === 'ended' ? '<button class="btn" id="ro">Reopen show</button>' : ''}</div></div>
     <div class="grid stats">
-      <div class="panel"><div class="muted small">${listed ? 'Wins' : 'Pulls held'}</div><b class="big">${held.length}</b></div>
-      <div class="panel"><div class="muted small">Giveaways</div><b class="big">${s.counts.giveaways}</b></div>
-      <div class="panel"><div class="muted small">Voided</div><b class="big">${s.counts.void}</b></div>
+      <div class="panel"><div class="muted small">${listed ? 'Wins' : 'Pulls held'}</div><b class="big">${n0(held.length)}</b></div>
+      <div class="panel"><div class="muted small">Giveaways</div><b class="big">${n0(s.counts.giveaways)}</b></div>
+      <div class="panel"><div class="muted small">Voided</div><b class="big">${n0(s.counts.void)}</b></div>
       <div class="panel"><div class="muted small">Parts</div><b class="big">${listed ? '—' : s.part}</b></div></div>
     ${admin ? '<div id="imp"></div>' : `<div class="panel"><p class="muted">An admin imports the ${s.platform === 'tiktok' ? 'TikTok' : 'Whatnot'} CSV and finalizes the show.</p></div>`}
     ${admin ? `<div class="panel"><div class="head"><h2 style="margin:0">Step 2 · Hours</h2>${fin ? '' : '<button class="btn" id="addh">Add row</button>'}</div>
