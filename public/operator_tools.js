@@ -63,7 +63,7 @@ const OP_TOOLS = {
   tfd_lot_match_all: ['draft', 'Match a draft lot\'s rows to existing SKUs (by UPC, then brand/model/color/size).'],
   tfd_receipt_confirm: ['change', 'Confirm the count: puts the lot\'s units into stock (FIFO cost layers) and onto platforms. Check the lot first (tfd_receipt): every row matched or new, costs present (only not-on-invoice rows may be blank), quantities right. Tell the admin every invoiced vs received difference.'],
   tfd_lot_unconfirm: ['change', 'Take a confirmed lot back out of stock (blocked if any unit left stock).'],
-  tfd_lot_delete: ['change', 'Delete lots (confirmed ones come out of stock first).'],
+  tfd_lot_delete: ['change', 'Delete lots for good: their units, products, UPCs and costs go too (a product stays only if another confirmed lot or a sale uses it). Refused if units were sold or a show holds them. For lost or damaged units use tfd_adjust, not this.'],
   tfd_lot_cost_set: ['change', 'Enter or change the cost of a not-on-invoice row (cost pending) on a confirmed lot.', { p_line_id: 'the row id', p_cost_cents: 'cost in cents ($0 allowed)' }],
   tfd_lot_split_set: ['change', '"Send this lot to": a lot\'s own Whatnot/TikTok %.'],
   tfd_lot_extra_set: ['change', 'Where this lot\'s extra/odd units go.', { p_to: 'whatnot, tiktok or unassigned' }],
