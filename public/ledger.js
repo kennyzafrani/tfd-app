@@ -1,14 +1,20 @@
 'use strict';
 // Ledger (admins): every dollar in and out, per account (Bank, Whatnot balance, Business card), each line with a source tag.
 // A Whatnot payout is a Transfer (out of Whatnot balance, into Bank): cash moves, nothing is earned twice.
-// Statements come in by CSV import (tag rules sort them; anything unclear is "Needs review"). Returns are logged here too.
+// The page shows three numbers (you have / came in / went out), Add expense, Add money in and the list. Everything used less often is
+// under "More" (move money, returns, statement import, auto-sort rules, starting balance, export) or "More details" (accounts, filters, totals).
+// Statements come in by CSV import (auto-sort rules sort them; anything unclear is "Needs review", shown as "Not sorted yet").
 
 const LCAT_GROUPS = [
   ['Income', ['Sales', 'Platform payout', 'Other money in']],
   ['Expense', ['Inventory', 'Payroll', 'Platform fees', 'Shipping labels', 'Shipping & supplies', 'Software', 'Ads', 'Equipment', 'Bank fees', 'Other expense']],
   ['Not profit', ['Owner money in', 'Owner money out', 'Opening balance', 'Needs review']]];
 const LTAGS = ['Whatnot', 'TikTok', 'Gusto', 'Zelle', 'Supplies', 'Supplier', 'Bank', 'Card'];
-const LED = { preset: 'thismonth', from: '', to: '', account: '', tag: '', review: false };
+// category names as Kenny sees them (the database keeps the short ones)
+const LCAT_LABEL = { 'Platform payout': 'Payout (TikTok)', 'Inventory': 'Inventory (paying suppliers)', 'Shipping & supplies': 'Packing & shipping supplies', 'Owner money in': 'Owner put money in',
+  'Owner money out': 'Owner took money out', 'Opening balance': 'Starting balance', 'Needs review': 'Not sorted yet', 'Transfer': 'Moved between accounts' };
+const ledLabel = c => LCAT_LABEL[c] || c;
+const LED = { preset: 'thismonth', from: '', to: '', account: '', tag: '', review: false, more: false };
 try { const v = JSON.parse(localStorage.getItem('tfd_led_range')); if (v && v.preset) Object.assign(LED, { preset: v.preset, from: v.from || '', to: v.to || '' }); } catch {}
 const ledSaveRange = () => { try { localStorage.setItem('tfd_led_range', JSON.stringify({ preset: LED.preset, from: LED.from, to: LED.to })); } catch {} };
 const ledYmd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -38,7 +44,16 @@ function ledParseDate(v) {
   if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/))) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`; }
   const d = new Date(s); return s && !Number.isNaN(d.getTime()) ? ledYmd(d) : null;
 }
-const ledCatOptions = cur => LCAT_GROUPS.map(([g, cs]) => `<optgroup label="${g}">${cs.map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>`).join('');
+const ledCatGroups = (groups, cur) => groups.map(([g, cs]) => `<optgroup label="${esc(g)}">${cs.map(c => `<option value="${esc(c)}" ${c === cur ? 'selected' : ''}>${esc(ledLabel(c))}</option>`).join('')}</optgroup>`).join('');
+const ledCatOptions = cur => ledCatGroups(LCAT_GROUPS, cur);
+// the types that make sense for money out / money in. Nothing is picked until the person picks it.
+function ledTypeOptions(mode, cur, editing) {
+  const [inc, exp] = [LCAT_GROUPS[0][1], LCAT_GROUPS[1][1]];
+  const g = mode === 'in' ? [['Money earned', inc], ['Not counted as profit', ['Owner money in']], ['Money back on an expense', exp], ['Not sure', ['Needs review']]]
+    : [['Expense', exp], ['Not counted as profit', ['Owner money out']], ...(editing ? [['Taken back from sales', inc]] : []), ['Not sure', ['Needs review']]];
+  if (cur && cur !== 'Transfer' && !g.some(([, cs]) => cs.includes(cur))) g.push(['Now', [cur]]);
+  return `<option value="">Pick one…</option>${ledCatGroups(g, cur)}`;
+}
 
 async function renderLedger() {
   const main = $('#main');
@@ -51,53 +66,75 @@ async function renderLedger() {
   LEDGER_ACCTS = d.accounts; LEDGER_TAGS = d.tags;
   const P = d.period, profit = Number(P.income_cents) - Number(P.expense_cents);
   const rows = LED.review ? d.entries.filter(e => e.category === 'Needs review') : d.entries;
-  const tile = (l, v, sub, color) => `<div class="panel tile"><div class="muted small">${l}</div><b class="big" style="${color ? 'color:' + color : ''}">${v}</b>${sub ? `<div class="muted small">${sub}</div>` : ''}</div>`;
+  // a transfer is two lines in the books; the list shows it once, unless you're looking at one account
+  const outs = new Set(rows.filter(e => e.category === 'Transfer' && e.direction === 'out' && e.transfer_id != null).map(e => e.transfer_id));
+  const shown = LED.account ? rows : rows.filter(e => !(e.category === 'Transfer' && e.direction === 'in' && outs.has(e.transfer_id)));
+  const tile = (l, v, sub, color, id) => `<div class="panel tile"${id ? ` id="${id}"` : ''}><div class="muted small">${l}</div><b class="big" style="${color ? 'color:' + color : ''}">${v}</b>${sub ? `<div class="muted small">${sub}</div>` : ''}</div>`;
   const check = a => {
-    if (a.checked_date == null) return '<span class="muted">Not checked against a statement yet</span>';
+    if (a.checked_date == null) return '<span class="muted">Not checked yet</span>';
     const diff = Number(a.checked_balance_cents) - Number(a.balance_at_check_cents);
     return diff === 0 ? `<span style="color:var(--ok)">✓ Matches the statement on ${ledDate(a.checked_date)}</span>`
       : `<span style="color:var(--bad)">Off by ${money(Math.abs(diff))} vs the statement on ${ledDate(a.checked_date)} (statement ${money(a.checked_balance_cents)}, app ${money(a.balance_at_check_cents)})</span>`;
   };
-  main.innerHTML = `<div class="head"><div><h1>Ledger</h1><p class="muted small">Every dollar in and out, per account, with where it came from. A Whatnot payout is a transfer (Whatnot balance → Bank), not new income.</p></div>
-      <div class="row wrap"><button class="btn" id="lret">Log a return</button><button class="btn" id="limp">Import statement</button><button class="btn" id="lrules">Tag rules</button>
-        <button class="btn" id="lexp">Export CSV</button><button class="btn primary" id="ladd">Add entry</button></div></div>
-    <div class="grid stats">
-      ${tile('Cash', money(d.cash_cents), 'all accounts added up, to date', Number(d.cash_cents) < 0 ? 'var(--bad)' : '')}
-      ${tile('Inventory value', money(d.inventory_cents), 'what\'s on the shelf, at cost')}
-      ${tile('Where we stand', money(d.stand_cents), 'cash + inventory value', Number(d.stand_cents) < 0 ? 'var(--bad)' : 'var(--ok)')}</div>
-    <div class="grid stats" id="laccts">${d.accounts.map(a => `<div class="panel tile"><div class="muted small">${esc(a.name)}</div><b class="big">${money(a.balance_cents)}</b>
-        <div class="small">${check(a)}</div><div style="margin-top:6px"><button class="btn sm" data-chk="${a.id}">Check balance</button></div></div>`).join('')}</div>
-    ${Number(d.review) ? `<div class="note warn" id="lrevnote"><b>${d.review} line(s) need review.</b> Pick a category for each (or add a tag rule). <button class="btn sm" id="lrevbtn">${LED.review ? 'Show all lines' : 'Show them'}</button></div>` : ''}
-    <div class="panel"><div class="row wrap">
-      <select id="lp" class="inp">${[['thismonth', 'This month'], ['lastmonth', 'Last month'], ['thisyear', 'This year'], ['all', 'All time'], ['custom', 'Custom dates']].map(([k, l]) => `<option value="${k}" ${LED.preset === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+  const cash = Number(d.cash_cents), acctName = (d.accounts.find(a => String(a.id) === String(LED.account)) || {}).name;
+  const filt = [acctName, LED.tag && `label "${LED.tag}"`].filter(Boolean).join(', ');
+  const amount = e => {
+    if (e.direction === 'track') return `<span class="muted">${money(e.amount_cents)}</span>`;
+    if (e.category === 'Transfer' && !LED.account) return `<span class="muted">${money(e.amount_cents)}</span>`;
+    return e.direction === 'in' ? `<b style="color:var(--ok)">+${money(e.amount_cents)}</b>` : `<b>−${money(e.amount_cents)}</b>`;
+  };
+  const sub = e => [e.category === 'Transfer' && e.other_account ? (e.direction === 'out' ? `${e.account} → ${e.other_account}` : `${e.other_account} → ${e.account}`) : e.account, e.tag,
+    e.source === 'import' && 'imported', e.edited_by && 'edited', e.direction === 'track' && 'for your info, doesn\'t change the totals here'].filter(Boolean).join(' · ');
+  main.innerHTML = `<div class="head"><div><h1>Ledger</h1><p class="muted small" style="margin:0">What you have, what came in, what went out.</p></div>
+      <div class="row wrap"><button class="btn primary" id="ladd">+ Add expense</button><button class="btn" id="laddin">+ Add money in</button>
+        <details class="ms" id="lmenu"><summary>More</summary><div class="msl ledmenu">
+          <button class="btn" id="lmove">Move money between accounts</button><button class="btn" id="lret">Log a return</button><button class="btn" id="limp">Import a statement</button>
+          <button class="btn" id="lrules">Auto-sort rules</button><button class="btn" id="lstart">Set starting balance</button><button class="btn" id="lexp">Export CSV</button></div></details></div></div>
+    ${Number(d.review) ? `<div class="note warn" id="lrevnote"><b>${d.review} line(s) not sorted yet.</b> They aren't in Came in or Went out until you pick what they are. <button class="btn sm" id="lrevbtn">${LED.review ? 'Show all lines' : 'Show them'}</button></div>` : ''}
+    <div class="row wrap" style="margin-bottom:10px"><select id="lp" class="inp">${[['thismonth', 'This month'], ['lastmonth', 'Last month'], ['thisyear', 'This year'], ['all', 'All time'], ['custom', 'Custom dates']].map(([k, l]) => `<option value="${k}" ${LED.preset === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       ${LED.preset === 'custom' ? `<input type="date" id="lf" class="inp" value="${esc(LED.from)}"><span class="muted">to</span><input type="date" id="lt" class="inp" value="${esc(LED.to)}">` : ''}
-      <select id="lacc" class="inp"><option value="">All accounts</option>${d.accounts.map(a => `<option value="${a.id}" ${String(a.id) === String(LED.account) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
-      <select id="ltag" class="inp"><option value="">All tags</option>${d.tags.map(t => `<option ${t === LED.tag ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
-      <div class="grid stats" style="margin-top:12px">
-        ${tile('Income', money(P.income_cents))}${tile('Expenses', money(P.expense_cents))}${tile('Profit (cash basis)', money(profit), 'income − expenses', profit < 0 ? 'var(--bad)' : '')}
-        ${tile('Owner money (net)', money(Number(P.owner_in_cents) - Number(P.owner_out_cents)), `put in ${money(P.owner_in_cents)} · taken out ${money(P.owner_out_cents)} · not profit`)}
-        ${tile('Transfers', money(P.transfer_cents), 'moved between accounts, not income')}
-        ${tile('Refunds', money(P.refund_cents), `${P.refunds} return(s), tracking only`)}</div>
-      ${Object.keys(P.by_category).length ? `<p class="small" style="margin-bottom:0"><span class="muted">By category:</span> ${Object.entries(P.by_category).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} <b>${money(v)}</b>`).join(' · ')}</p>` : ''}
-      ${Object.keys(P.by_tag).length ? `<p class="small" style="margin-bottom:0"><span class="muted">By tag:</span> ${Object.entries(P.by_tag).map(([k, v]) => `${esc(k)} ${v.in ? `<b style="color:var(--ok)">+${money(v.in)}</b>` : ''}${v.in && v.out ? ' ' : ''}${v.out ? `<b>−${money(v.out)}</b>` : ''}`).join(' · ')}</p>` : ''}</div>
-    <div class="panel" style="overflow-x:auto"><table id="ltable"><tr><th>Date</th><th>Account</th><th>Tag</th><th>Category</th><th>What</th><th style="text-align:right">In</th><th style="text-align:right">Out</th><th></th></tr>
-      ${rows.map(e => `<tr${e.category === 'Needs review' ? ' style="background:#fff7e6"' : ''}><td>${ledDate(e.date)}</td><td class="small">${esc(e.account || '')}</td>
-        <td>${e.tag ? `<span class="tag">${esc(e.tag)}</span>` : ''}</td>
-        <td class="small">${esc(e.category)}${e.category === 'Transfer' && e.other_account ? `<div class="muted">${e.direction === 'out' ? 'to' : 'from'} ${esc(e.other_account)}</div>` : ''}</td>
-        <td class="small">${esc(e.description || '')}${e.edited_by ? ' <span class="muted">(edited)</span>' : ''}${e.source === 'import' ? ' <span class="muted">(imported)</span>' : ''}</td>
-        <td style="text-align:right">${e.direction === 'in' ? `<b style="color:var(--ok)">+${money(e.amount_cents)}</b>` : ''}</td>
-        <td style="text-align:right">${e.direction === 'out' ? `−${money(e.amount_cents)}` : e.direction === 'track' ? `<span class="muted">${money(e.amount_cents)} <span class="tag off">tracking</span></span>` : ''}</td>
-        <td>${e.source === 'return' ? `<button class="btn sm" data-ru="${e.return_id}">Undo return</button>` : `<button class="btn sm" data-le="${e.id}">${e.category === 'Needs review' ? 'Sort' : 'Edit'}</button>`}</td></tr>`).join('')
-        || '<tr><td colspan="8" class="muted">No entries in these dates.</td></tr>'}</table></div>`;
+      ${filt ? `<span class="chip">Only ${esc(filt)} <button class="btn sm" id="lclear">Show all</button></span>` : ''}</div>
+    <div class="ledtop">
+      ${tile('You have', money(cash), `right now, all accounts${cash <= 0 ? '<br><button class="btn sm" id="lstart2" style="margin-top:6px">Set starting balance</button>' : ''}`, cash < 0 ? 'var(--bad)' : '', 'thave')}
+      ${tile('Came in', money(P.income_cents), 'sales and payouts', 'var(--ok)', 'tin')}
+      ${tile('Went out', money(P.expense_cents), `expenses · left over <b>${money(profit)}</b>`, '', 'tout')}</div>
+    <div class="panel" style="overflow-x:auto"><table id="ltable"><tr><th>Date</th><th>What</th><th>Type</th><th style="text-align:right">Amount</th><th></th></tr>
+      ${shown.map(e => `<tr${e.category === 'Needs review' ? ' style="background:#fff7e6"' : ''}><td style="white-space:nowrap">${ledDate(e.date)}</td>
+        <td>${esc(e.description || ledLabel(e.category))}<div class="muted small">${esc(sub(e))}</div></td><td class="small">${esc(ledLabel(e.category))}</td>
+        <td style="text-align:right;white-space:nowrap">${amount(e)}</td>
+        <td style="text-align:right">${e.source === 'return' ? `<button class="btn sm" data-ru="${e.return_id}">Undo return</button>` : `<button class="btn sm" data-le="${e.id}">${e.category === 'Needs review' ? 'Sort' : 'Edit'}</button>`}</td></tr>`).join('')
+        || '<tr><td colspan="5" class="muted">Nothing in these dates yet. Use "Add expense" for anything you paid for.</td></tr>'}</table></div>
+    <details class="panel" id="lmore" ${LED.more ? 'open' : ''}><summary>More details <span class="muted small">accounts, filters, totals by type</span></summary>
+      <h3>Accounts</h3>
+      <div class="grid stats" id="laccts">${d.accounts.map(a => `<div class="panel tile"><div class="muted small">${esc(a.name)}</div><b class="big">${money(a.balance_cents)}</b>
+        <div class="small">${check(a)}</div><div style="margin-top:6px"><button class="btn sm" data-chk="${a.id}">Check balance</button></div></div>`).join('')}</div>
+      <h3>Cash and inventory together</h3>
+      <div class="grid stats" id="lstand">${tile('Cash', money(cash), 'all accounts')}${tile('Inventory value', money(d.inventory_cents), 'on the shelf, at cost')}
+        ${tile('Where we stand', money(d.stand_cents), 'cash + inventory', Number(d.stand_cents) < 0 ? 'var(--bad)' : 'var(--ok)')}</div>
+      <h3>Not counted as profit, in these dates</h3>
+      <div class="grid stats" id="lother">${tile('Owner money', money(Number(P.owner_in_cents) - Number(P.owner_out_cents)), `put in ${money(P.owner_in_cents)} · taken out ${money(P.owner_out_cents)}`)}
+        ${tile('Moved between accounts', money(P.transfer_cents), 'your own money, not income')}${tile('Refunds', money(P.refund_cents), `${P.refunds} return(s), for your info`)}</div>
+      ${Object.keys(P.by_category).length ? `<h3>By type</h3><p class="small" style="margin:0">${Object.entries(P.by_category).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(ledLabel(k))} <b>${money(v)}</b>`).join(' · ')}</p>` : ''}
+      ${Object.keys(P.by_tag).some(k => k !== '(no tag)') ? `<h3>By label</h3><p class="small" style="margin:0">${Object.entries(P.by_tag).map(([k, v]) => `${esc(k === '(no tag)' ? '(no label)' : k)} ${v.in ? `<b style="color:var(--ok)">+${money(v.in)}</b>` : ''}${v.in && v.out ? ' ' : ''}${v.out ? `<b>−${money(v.out)}</b>` : ''}`).join(' · ')}</p>` : ''}
+      <h3>Show only</h3>
+      <div class="row wrap"><select id="lacc" class="inp"><option value="">All accounts</option>${d.accounts.map(a => `<option value="${a.id}" ${String(a.id) === String(LED.account) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
+        <select id="ltag" class="inp"><option value="">All labels</option>${d.tags.map(t => `<option ${t === LED.tag ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div></details>`;
   const re = () => renderLedger();
   $('#lp').onchange = () => { const [f, t] = ledRange(); LED.preset = $('#lp').value; if (LED.preset === 'custom') { LED.from = f || ''; LED.to = t || ''; } ledSaveRange(); re(); };
   if ($('#lf')) { $('#lf').onchange = () => { LED.from = $('#lf').value; ledSaveRange(); re(); }; $('#lt').onchange = () => { LED.to = $('#lt').value; ledSaveRange(); re(); }; }
   $('#lacc').onchange = () => { LED.account = $('#lacc').value; re(); };
   $('#ltag').onchange = () => { LED.tag = $('#ltag').value; re(); };
   if ($('#lrevbtn')) $('#lrevbtn').onclick = () => { LED.review = !LED.review; if (LED.review) LED.preset = 'all'; re(); };
-  $('#ladd').onclick = () => ledEntry(null);
+  if ($('#lclear')) $('#lclear').onclick = () => { LED.account = ''; LED.tag = ''; re(); };
+  $('#lmore').ontoggle = () => { LED.more = $('#lmore').open; };
+  $('#ladd').onclick = () => ledEntry(null, 'out');
+  $('#laddin').onclick = () => ledEntry(null, 'in');
+  $('#lmove').onclick = () => ledEntry(null, 'transfer');
   $('#limp').onclick = ledImport;
   $('#lrules').onclick = ledRules;
+  $('#lstart').onclick = ledStart;
+  if ($('#lstart2')) $('#lstart2').onclick = ledStart;
+  $('#lmenu').addEventListener('click', ev => { if (ev.target.closest('.msl button')) $('#lmenu').open = false; });
   main.querySelectorAll('[data-chk]').forEach(b => b.onclick = () => ledCheck(d.accounts.find(a => a.id === Number(b.dataset.chk))));
   main.querySelectorAll('[data-le]').forEach(b => b.onclick = () => ledEntry(d.entries.find(e => e.id === Number(b.dataset.le))));
   main.querySelectorAll('[data-ru]').forEach(b => b.onclick = () => {
@@ -113,61 +150,103 @@ let LEDGER_ACCTS = [], LEDGER_TAGS = [];
 const ledAcctOptions = (cur, skip) => LEDGER_ACCTS.filter(a => a.id !== skip).map(a => `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
 const ledTagList = () => `<datalist id="ltags">${[...new Set([...LTAGS, ...LEDGER_TAGS])].map(t => `<option value="${esc(t)}">`).join('')}</datalist>`;
 
-function ledEntry(e) {
+function ledEntry(e, start) {
   const imported = e && e.source === 'import', isXfer = e && e.transfer_id != null;
-  let mode = e ? (e.category === 'Transfer' ? 'transfer' : e.direction) : 'out';
+  let mode = e ? (e.category === 'Transfer' ? 'transfer' : e.direction) : start || 'out';
   const bank = (LEDGER_ACCTS.find(a => a.kind === 'bank') || LEDGER_ACCTS[0] || {}).id;
-  const m = modal(`<h2>${e ? (e.category === 'Needs review' ? 'Sort this line' : 'Edit entry') : 'Add entry'}</h2>
-    ${isXfer ? `<p class="muted small">This is one side of a transfer with ${esc(e.other_account || 'another account')}. To change the amount, date or accounts, remove it (both sides go) and add it again.</p>` : ''}
-    ${imported && !isXfer ? '<p class="muted small">Imported from a statement: the amount and account stay as the statement says. Pick the category and tag.</p>' : ''}
-    <div class="seg" id="ld">${[['out', 'Money out'], ['in', 'Money in'], ['transfer', 'Transfer']].map(([k, l]) => `<button data-v="${k}">${l}</button>`).join('')}</div>
-    <div class="grid" style="margin-top:12px"><label class="f">Date<input type="date" id="ldt" class="inp" value="${e ? e.date : ledYmd(new Date())}"></label>
-      <label class="f">Amount ($)<input id="lam" class="inp" inputmode="decimal" value="${e ? dl(e.amount_cents) : ''}" placeholder="e.g. 340.00"></label>
-      <label class="f" id="lacl">Account<select id="lac" class="inp">${ledAcctOptions(e ? e.account_id : bank)}</select></label>
-      <label class="f" id="loal">Other account<select id="loa" class="inp"></select></label>
-      <label class="f" id="lcl">Category<select id="lc" class="inp">${ledCatOptions(e ? e.category : '')}</select></label>
-      <label class="f">Tag (where it came from)<input id="ltg" class="inp" list="ltags" value="${esc(e ? e.tag || '' : '')}" placeholder="e.g. Gusto, Zelle, Whatnot">${ledTagList()}</label></div>
-    <label class="f">What it was<input id="lds" class="inp" value="${esc(e ? e.description || '' : '')}" placeholder="e.g. Mailers from Uline"></label>
-    ${imported && !isXfer ? `<label class="row small" style="gap:6px"><input type="checkbox" id="lmr"> Do the same for future lines containing <input id="lmt" class="inp" style="flex:1" value="${esc((e.description || '').replace(/[0-9#*]+.*$/, '').trim().slice(0, 30))}"></label>` : ''}
+  const title = e ? (e.category === 'Needs review' ? 'What is this line?' : 'Edit') : { out: 'Add expense', in: 'Add money in', transfer: 'Move money between accounts' }[mode];
+  const m = modal(`<h2>${title}</h2>
+    ${isXfer ? `<p class="muted small">This money moved between two of your accounts (the other one is ${esc(e.other_account || 'another account')}). To change the amount, date or accounts, remove it and add it again.</p>` : ''}
+    ${imported && !isXfer ? '<p class="muted small">This came from a statement, so the amount and account stay as they are. Just pick the type.</p>' : ''}
+    ${e && !isXfer ? `<div class="seg" id="ld" style="margin-bottom:12px">${[['out', 'Money out'], ['in', 'Money in'], ['transfer', 'Moved between accounts']].map(([k, l]) => `<button data-v="${k}">${l}</button>`).join('')}</div>` : ''}
+    <div class="grid"><label class="f">Amount ($)<input id="lam" class="inp" inputmode="decimal" value="${e ? dl(e.amount_cents) : ''}" placeholder="e.g. 340.00"></label>
+      <label class="f">What was it for?<input id="lds" class="inp" value="${esc(e ? e.description || '' : '')}"></label>
+      <label class="f" id="lcl">Type<select id="lc" class="inp"></select></label>
+      <label class="f" id="lacl"><span>Account</span><select id="lac" class="inp">${ledAcctOptions(e ? e.account_id : mode === 'transfer' ? (LEDGER_ACCTS.find(a => a.kind === 'platform') || {}).id : bank)}</select></label>
+      <label class="f" id="loal"><span>Other account</span><select id="loa" class="inp"></select></label>
+      <label class="f">Date<input type="date" id="ldt" class="inp" value="${e ? e.date : ledYmd(new Date())}"></label>
+      ${e ? `<label class="f">Label (optional)<input id="ltg" class="inp" list="ltags" value="${esc(e.tag || '')}" placeholder="e.g. Gusto, Zelle">${ledTagList()}</label>` : ''}</div>
+    ${imported && !isXfer ? `<label class="row small" style="gap:6px;margin-top:10px"><input type="checkbox" id="lmr"> Do the same for future lines containing <input id="lmt" class="inp" style="flex:1" value="${esc((e.description || '').replace(/[0-9#*]+.*$/, '').trim().slice(0, 30))}"></label>` : ''}
     <p class="muted small" id="lhint"></p>
     <div class="err" id="le"></div><div class="actions" style="justify-content:space-between">${e ? '<button class="btn danger" id="ldel">Remove</button>' : '<span></span>'}<button class="btn primary" id="lsv">Save</button></div>`);
   const q = s => m.querySelector(s);
   if (imported || isXfer) { q('#lam').disabled = true; q('#lac').disabled = true; }
   if (isXfer) { q('#ldt').disabled = true; }
+  let type = e ? e.category : '';
   const draw = () => {
-    m.querySelectorAll('#ld button').forEach(b => { b.classList.toggle('on', b.dataset.v === mode); b.disabled = !!(e && (imported || isXfer) && (isXfer ? b.dataset.v !== 'transfer' : b.dataset.v !== 'transfer' && b.dataset.v !== e.direction)); });
-    const xf = mode === 'transfer';
+    m.querySelectorAll('#ld button').forEach(b => { b.classList.toggle('on', b.dataset.v === mode); b.disabled = !!(imported && b.dataset.v !== 'transfer' && b.dataset.v !== e.direction); });
+    const xf = mode === 'transfer', moneyOut = !e || e.direction === 'out';
     q('#loal').style.display = xf ? '' : 'none'; q('#lcl').style.display = xf ? 'none' : '';
-    q('#lacl').firstChild.textContent = xf && (!e || e.direction === 'out') ? 'From account' : 'Account';
-    q('#loal').firstChild.textContent = xf ? (!e || e.direction === 'out' ? 'To account' : 'From account (where it came from)') : 'Other account';
+    if (!xf) { q('#lc').innerHTML = ledTypeOptions(mode, type, !!e); type = q('#lc').value; }
+    q('#lds').placeholder = { out: 'e.g. Boxes and mailers', in: 'e.g. TikTok payout', transfer: 'e.g. Whatnot payout' }[mode];
+    q('#lacl span').textContent = xf ? (moneyOut ? 'From' : 'To') : mode === 'out' ? 'Paid from' : 'Went into';
+    q('#loal span').textContent = moneyOut ? 'To' : 'From';
     const cur = Number(q('#lac').value), oth = q('#loa').value;
     q('#loa').innerHTML = isXfer ? `<option>${esc(e.other_account || '')}</option>` : ledAcctOptions(Number(oth) || null, cur);
     if (isXfer) q('#loa').disabled = true;
-    q('#lhint').textContent = xf ? 'A transfer moves your own money (e.g. a Whatnot payout to the bank, or paying the card from the bank). It isn\'t income or an expense.'
-      : 'Card purchases go on the Business card account. Paying the card bill from the bank is a Transfer, so nothing counts twice.';
+    q('#lhint').textContent = xf ? 'For a Whatnot payout to the bank, or paying the card bill. It\'s your own money moving, so it isn\'t income or an expense.'
+      : mode === 'out' ? 'Paid with the business card? Pick Business card under "Paid from".' : 'Whatnot payout to the bank? Use More → Move money between accounts, so it isn\'t counted twice.';
   };
   m.querySelectorAll('#ld button').forEach(b => b.onclick = () => { mode = b.dataset.v; draw(); });
   q('#lac').onchange = draw;
+  q('#lc').onchange = () => { type = q('#lc').value; };
   draw();
+  if (!e) q('#lam').focus();
   q('#lsv').onclick = async () => {
     try {
       const c = e && (imported || isXfer) ? Number(e.amount_cents) : dollarsIn(q('#lam').value); if (!c) throw new Error('Enter an amount');
-      const xf = mode === 'transfer', acct = Number(q('#lac').value);
-      const dir = e && (imported || isXfer) ? e.direction : xf ? 'out' : mode;
+      const xf = mode === 'transfer', acct = Number(q('#lac').value), tag = q('#ltg') ? q('#ltg').value : null;
+      // editing: an unpaired transfer line keeps its own direction
+      const dir = e && (imported || isXfer) ? e.direction : xf ? (e ? e.direction : 'out') : mode;
       if (xf && !isXfer && !q('#loa').value) throw new Error('Pick the other account');
+      if (!xf && !q('#lc').value) throw new Error('Pick a type');
       const r = await rpc('tfd_ledger_entry_save', { p_id: e ? e.id : null, p_date: q('#ldt').value || null, p_account: acct, p_direction: dir,
-        p_category: xf ? 'Transfer' : q('#lc').value, p_amount_cents: c, p_tag: q('#ltg').value, p_description: q('#lds').value, p_other_account: xf && !isXfer ? Number(q('#loa').value) : null });
-      let msg = r.transfer === 'matched' ? 'Saved, matched with the other side' : r.transfer === 'created' ? 'Saved, other side added' : 'Saved';
+        p_category: xf ? 'Transfer' : q('#lc').value, p_amount_cents: c, p_tag: tag, p_description: q('#lds').value, p_other_account: xf && !isXfer ? Number(q('#loa').value) : null });
+      let msg = r.transfer === 'matched' ? 'Saved, matched with the other side' : 'Saved';
       if (q('#lmr') && q('#lmr').checked) {
-        const x = await rpc('tfd_ledger_rule_save', { p_id: null, p_match: q('#lmt').value, p_account: null, p_tag: q('#ltg').value, p_category: xf ? null : q('#lc').value, p_transfer_account: xf ? Number(q('#loa').value) : null });
+        const x = await rpc('tfd_ledger_rule_save', { p_id: null, p_match: q('#lmt').value, p_account: null, p_tag: tag, p_category: xf ? null : q('#lc').value, p_transfer_account: xf ? Number(q('#loa').value) : null });
         msg += ` · rule added${x.applied ? `, ${x.applied} more line(s) sorted` : ''}`;
       }
       m.remove(); toast(msg); renderLedger();
     } catch (x) { q('#le').textContent = x.message; }
   };
   if (e) q('#ldel').onclick = async () => {
-    const r = prompt(isXfer ? 'Reason for removing this transfer (both sides go)?' : 'Reason for removing this entry?'); if (!r) return;
+    const r = prompt(isXfer ? 'Reason for removing this? (it goes from both accounts)' : 'Reason for removing this entry?'); if (!r) return;
     try { await rpc('tfd_ledger_delete', { p_id: e.id, p_reason: r }); m.remove(); toast('Removed'); renderLedger(); } catch (x) { q('#le').textContent = x.message; }
+  };
+}
+
+// Starting balance: type what each account has right now. The app works out the starting line so its balance matches (lines already logged stay as they are).
+async function ledStart() {
+  let d; try { d = await rpc('tfd_ledger_view', { p_from: null, p_to: null, p_account: null, p_tag: null }); } catch (x) { return toast(x.message, true); }
+  const has = a => d.entries.find(e => e.account_id === a.id && e.category === 'Opening balance');
+  const ask = { bank: 'In it right now ($)', platform: 'In it right now ($)', card: 'You owe right now ($)' };
+  const m = modal(`<h2>Set starting balance</h2><p class="muted small">Open your bank app and type what's there right now. Leave a box empty to skip it.</p>
+    ${d.accounts.map(a => { const o = has(a); return `<div class="row wrap" style="margin-bottom:12px;align-items:flex-end">${o
+      ? `<div><b>${esc(a.name)}</b><div class="muted small">Already set: started at ${money(o.direction === 'in' ? o.amount_cents : -o.amount_cents)} on ${ledDate(o.date)}. Has ${money(a.balance_cents)} now.</div></div><button class="btn sm" data-oe="${o.id}">Edit</button>`
+      : `<label class="f" style="flex:1"><span><b>${esc(a.name)}</b> · ${ask[a.kind]}</span><input class="inp" data-now="${a.id}" inputmode="decimal" placeholder="e.g. 2,500.00"></label>`}<div class="small muted" data-pv="${a.id}" style="flex-basis:100%"></div></div>`; }).join('')}
+    <div class="err" id="serr"></div><div class="actions"><button class="btn primary" id="ssv">Save</button></div>`);
+  const done = new Set();
+  const calc = a => {   // cents the starting line needs, null = skipped
+    const i = m.querySelector(`[data-now="${a.id}"]`); if (!i || done.has(a.id)) return null;
+    const c = ledCents(i.value); return c === null ? null : (a.kind === 'card' ? -c : c) - Number(a.balance_cents);
+  };
+  d.accounts.forEach(a => { const i = m.querySelector(`[data-now="${a.id}"]`); if (!i) return;
+    i.oninput = () => { let t = ''; try { const c = calc(a); if (c !== null && Number(a.balance_cents) !== 0) t = `The lines you already added come to ${money(a.balance_cents)}, so it starts at ${money(c)}.`; } catch {} m.querySelector(`[data-pv="${a.id}"]`).textContent = t; }; });
+  m.querySelectorAll('[data-oe]').forEach(b => b.onclick = () => { const e = d.entries.find(x => x.id === Number(b.dataset.oe)); m.remove(); ledEntry(e); });
+  m.querySelector('#ssv').onclick = async () => {
+    try {
+      const todo = d.accounts.map(a => [a, calc(a)]).filter(([, c]) => c !== null); if (!todo.length) throw new Error('Type at least one balance');
+      for (const [a, c] of todo) {
+        if (c !== 0) {
+          const first = d.entries.filter(e => e.account_id === a.id).map(e => e.date).sort()[0], today = ledYmd(new Date());
+          await rpc('tfd_ledger_entry_save', { p_id: null, p_date: first && first < today ? first : today, p_account: a.id, p_direction: c > 0 ? 'in' : 'out', p_category: 'Opening balance',
+            p_amount_cents: Math.abs(c), p_tag: null, p_description: 'Starting balance', p_other_account: null });
+        }
+        done.add(a.id);   // if a later one fails, Save again doesn't add this one twice
+      }
+      m.remove(); toast('Starting balance saved'); if (stillOn('ledger')) renderLedger();
+    } catch (x) { m.querySelector('#serr').textContent = x.message; }
   };
 }
 
@@ -197,7 +276,7 @@ function ledImport() {
     for (const n of names) { const i = hdr.findIndex(h => h.toLowerCase().includes(n)); if (i >= 0) return i; } return -1; };
   const m = modal(`<h2>Import a statement</h2>
     <p class="muted small">Download the CSV from the bank, the card, or Whatnot (Seller Hub → Ledger → Export data). Lines already imported are skipped, so overlapping dates are fine.
-      Tag rules sort the lines; anything they don't recognize comes in as <b>Needs review</b>.</p>
+      Your auto-sort rules sort the lines; anything they don't recognize comes in as <b>Not sorted yet</b> for you to pick.</p>
     <div class="grid"><label class="f">Into account<select id="iac" class="inp">${ledAcctOptions((LEDGER_ACCTS[0] || {}).id)}</select></label>
       <label class="f">CSV file<input type="file" id="ifile" accept=".csv,text/csv"></label></div>
     <div id="imap"></div><div id="iprev"></div><div class="err" id="ierr"></div>
@@ -243,7 +322,7 @@ function ledImport() {
     q('#iprev').innerHTML = `<p class="small"><b>${built.length}</b> line(s): <span style="color:var(--ok)">+${money(inn)}</span> in, −${money(out)} out.${skippedNote.map(s => '<br><span class="muted">' + esc(s) + '</span>').join('')}</p>
       ${errs.length ? `<div class="note bad small">${errs.slice(0, 5).map(esc).join('<br>')}${errs.length > 5 ? `<br>…and ${errs.length - 5} more` : ''}</div>` : ''}
       <div style="max-height:240px;overflow:auto"><table><tr><th>Date</th><th>What</th><th style="text-align:right">Amount</th></tr>${built.slice(0, 12).map(r =>
-        `<tr><td>${ledDate(r.date)}</td><td class="small">${esc(r.description)}${r.category ? ` <span class="tag">${esc(r.category)}</span>` : ''}${r.transfer_to ? ' <span class="tag">Transfer → Bank</span>' : ''}</td>
+        `<tr><td>${ledDate(r.date)}</td><td class="small">${esc(r.description)}${r.category ? ` <span class="tag">${esc(r.category)}</span>` : ''}${r.transfer_to ? ' <span class="tag">moved to Bank</span>' : ''}</td>
           <td style="text-align:right">${r.amount_cents > 0 ? `<b style="color:var(--ok)">+${money(r.amount_cents)}</b>` : '−' + money(-r.amount_cents)}</td></tr>`).join('')}</table></div>`;
     q('#igo').disabled = !built.length || errs.length > 0;
     if (errs.length) q('#ierr').textContent = 'Fix the column choices (or the file) before importing.';
@@ -256,7 +335,7 @@ function ledImport() {
     const opt = (id, label, guess, none) => `<label class="f">${label}<select id="${id}" class="inp">${none ? '<option value="-1">(none)</option>' : ''}${hdr.map((h, i) => `<option value="${i}" ${i === guess ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select></label>`;
     const amt = pick(hdr, 'amount', 'net amount');
     if (wn) { const w = LEDGER_ACCTS.find(a => a.kind === 'platform'); if (w) q('#iac').value = w.id; }
-    q('#imap').innerHTML = `${wn ? '<div class="note small"><label class="row" style="gap:6px"><input type="checkbox" id="iwn" checked> This is a Whatnot ledger file: sales → Sales, payouts → Transfer to Bank, the rest → Needs review.</label></div>' : ''}
+    q('#imap').innerHTML = `${wn ? '<div class="note small"><label class="row" style="gap:6px"><input type="checkbox" id="iwn" checked> This is a Whatnot ledger file: sales → Sales, payouts → moved to Bank, the rest → Not sorted yet.</label></div>' : ''}
       <div class="grid">${opt('mdate', 'Date column', pick(hdr, 'date', 'posted', 'transaction date', 'created date'))}
         ${opt('mdesc', 'Description column', pick(hdr, 'description', 'message', 'memo', 'payee', 'name', 'details'), true)}
         ${opt('mamt', 'Amount column (+ in, − out)', amt, true)}
@@ -271,25 +350,25 @@ function ledImport() {
       q('#igo').disabled = true;
       const r = await rpc('tfd_ledger_import', { p_account: Number(q('#iac').value), p_file: (q('#ifile').files[0] || {}).name || null, p_rows: built });
       m.remove();
-      toast(`${r.added} added · ${r.skipped} already there${r.review ? ` · ${r.review} need review` : ''}${r.paired ? ` · ${r.paired} transfer(s) matched` : ''}`);
+      toast(`${r.added} added · ${r.skipped} already there${r.review ? ` · ${r.review} not sorted yet` : ''}${r.paired ? ` · ${r.paired} move(s) between accounts matched` : ''}`);
       if (stillOn('ledger')) renderLedger();
     } catch (x) { q('#ierr').textContent = x.message; q('#igo').disabled = false; }
   };
 }
 
-// ---------------------------------------------------------------- tag rules
+// ---------------------------------------------------------------- auto-sort rules (tag rules)
 async function ledRules() {
   let d; try { d = await rpc('tfd_ledger_rules', {}); } catch (x) { return toast(x.message, true); }
-  const m = modal(`<h2>Tag rules</h2><p class="muted small">When an imported line's description contains the text, it gets this tag and category (or becomes a transfer). Saving a rule also sorts lines still marked Needs review.</p>
-    <table><tr><th>Contains</th><th>Account</th><th>Tag</th><th>Becomes</th><th></th></tr>${d.rules.map(r => `<tr><td class="mono">${esc(r.match)}</td><td class="small">${esc(r.account || 'Any')}</td>
-      <td>${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ''}</td><td class="small">${r.transfer_account ? 'Transfer with ' + esc(r.transfer_account) : esc(r.category)}</td>
+  const m = modal(`<h2>Auto-sort rules</h2><p class="muted small">When an imported line contains the text, the app gives it this type by itself. Saving a rule also sorts lines that aren't sorted yet.</p>
+    <table><tr><th>Contains</th><th>Account</th><th>Label</th><th>Becomes</th><th></th></tr>${d.rules.map(r => `<tr><td class="mono">${esc(r.match)}</td><td class="small">${esc(r.account || 'Any')}</td>
+      <td>${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ''}</td><td class="small">${r.transfer_account ? 'Moved to/from ' + esc(r.transfer_account) : esc(ledLabel(r.category))}</td>
       <td><button class="btn sm" data-rd="${r.id}">Remove</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No rules yet.</td></tr>'}</table>
     <h3>Add a rule</h3>
     <div class="grid"><label class="f">Description contains<input id="rm" class="inp" placeholder="e.g. ULINE"></label>
       <label class="f">Only in account<select id="ra" class="inp"><option value="">Any</option>${d.accounts.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label>
-      <label class="f">Tag<input id="rt" class="inp" list="ltags" placeholder="e.g. Supplies">${ledTagList()}</label>
-      <label class="f">Category<select id="rc" class="inp"><option value="">—</option>${ledCatOptions('')}<option value="__x">Transfer…</option></select></label>
-      <label class="f" id="rxl" style="display:none">Transfer with<select id="rx" class="inp">${d.accounts.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label></div>
+      <label class="f">Label (optional)<input id="rt" class="inp" list="ltags" placeholder="e.g. Supplies">${ledTagList()}</label>
+      <label class="f">Type<select id="rc" class="inp"><option value="">—</option>${ledCatOptions('')}<option value="__x">Moved between accounts…</option></select></label>
+      <label class="f" id="rxl" style="display:none">With which account<select id="rx" class="inp">${d.accounts.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label></div>
     <div class="err" id="rerr"></div><div class="actions"><button class="btn primary" id="rsv">Add rule</button></div>`);
   const q = s => m.querySelector(s);
   q('#rc').onchange = () => { q('#rxl').style.display = q('#rc').value === '__x' ? '' : 'none'; };

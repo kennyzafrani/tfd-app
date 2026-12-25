@@ -28,7 +28,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   // ---- ledger entry
   for (const how of ['dbl', 'gap']) {
     await page.goto(BASE + '/#ledger'); await page.waitForSelector('#ladd');
-    await page.click('#ladd'); await page.click('#ld button[data-v="out"]'); await page.selectOption('#lc', 'Inventory'); await page.fill('#lam', '10'); await page.fill('#lds', 'dbl ' + how);
+    await page.click('#ladd'); await page.selectOption('#lc', 'Inventory'); await page.fill('#lam', '10'); await page.fill('#lds', 'dbl ' + how);
     await twice('#lsv', how); await page.waitForTimeout(800);
   }
   const led = await page.evaluate(() => rpc('tfd_ledger', { p_from: null, p_to: null }).then(x => x.entries.map(e => e.description)));
