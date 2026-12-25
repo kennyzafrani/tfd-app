@@ -7,6 +7,7 @@ const OUT = __dirname; const BASE = 'http://localhost:8899';
 const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok -', m); };
 const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json();
 const N = 1500;
+const psql = q => require('child_process').execFileSync('psql', ['-h', '/home/postgres', '-p', '5499', '-U', 'postgres', '-d', 'tfd_e2e', '-v', 'ON_ERROR_STOP=1', '-c', q]);
 
 (async () => {
   // the sheet: TFD receiver count format, synthetic brands; one bad quantity, one UPC with leading zeros, one name with a comma + quotes
@@ -73,6 +74,29 @@ const N = 1500;
   console.log(`  confirm count in ${Date.now() - t} ms`);
   const after = await page.evaluate(id => rpc('tfd_receipt', { p_id: id }), lotId);
   ok(after.status === 'confirmed' && after.lines.every(l => l.result_sku), `confirmed: ${after.lines.length} SKUs`);
+
+  // Activity Log: one edit per SKU in one action (1,500 entries) shows as one line that opens
+  psql(`select count(tfd_log('Claude', 'Inventory', 'product_edit', 'SKU ' || sku || ': specs: blank → Type: Sunglasses', jsonb_build_object('sku', sku))) from products`);
+  t = Date.now();
+  await page.evaluate(() => { location.hash = '#activity'; }); await page.waitForSelector('h1:has-text("Activity Log")');
+  const line = page.locator('tr', { hasText: 'products edited: specs: blank → Type: Sunglasses' }).first();
+  await line.waitFor();
+  console.log(`  activity log in ${Date.now() - t} ms`);
+  ok(await page.locator('tr', { hasText: 'Type: Sunglasses' }).count() === 1, 'one line for the whole action');
+  ok((await page.textContent('#main')).includes('Lot confirmed'), 'the lot confirm is visible right below it');
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/activity.png' });
+  await line.locator('[data-more]').click(); await page.waitForSelector('[data-det]:not([hidden]) table');
+  ok(await page.locator('[data-det]:not([hidden]) table tr').count() === after.lines.length, 'opening it lists every SKU');
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/activity_open.png' });
+  await line.locator('[data-more]').click(); ok(await page.locator('[data-det]:not([hidden])').count() === 0, 'and it closes again');
+
+  // Undo from the log still works
+  const setRow = page.locator('tr', { hasText: 'required fields' }).first();
+  await setRow.locator('[data-undo]').click(); await page.waitForSelector('#uy');
+  ok((await page.textContent('.modal, dialog, .overlay')).includes('required fields'), 'Undo window names the change');
+  await page.fill('#ur', 'test'); await page.click('#uy');
+  await page.waitForFunction(() => document.querySelector('#main').textContent.includes('Undid setting change'));
+  ok((await setRow.textContent()).includes('Undone'), 'entry marked undone');
 
   ok(!errs.length, 'no page errors: ' + errs.join(' | '));
   fs.unlinkSync(csv);

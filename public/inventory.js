@@ -817,8 +817,8 @@ async function lotView(el, id) {
 
 // ================================================================ Adjustments
 async function invAdjust(el) {
-  const [stock, act] = await Promise.all([rpc('tfd_stock'), rpc('tfd_activity', { p_filters: { tab: 'Inventory' } })]);
-  const recent = act.rows.filter(r => r.action === 'adjust_out' || r.action === 'adjust_in').slice(0, 25);
+  const [stock, act] = await Promise.all([rpc('tfd_stock'), rpc('tfd_activity', { p_filters: { actions: ['adjust_out', 'adjust_in'] } })]);
+  const recent = act.rows.slice(0, 25);
   const A = INV.adj = INV.adj || { q: '', sku: '', sel: null };
   el.innerHTML = `<div class="panel"><h2>Find the product</h2>
       <div class="grid"><label class="f">SKU<input id="as" class="inp mono" inputmode="numeric" placeholder="6 digits" value="${esc(A.sku)}"></label>
