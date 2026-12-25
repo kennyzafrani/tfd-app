@@ -78,7 +78,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   await page.click('#igo'); await page.waitForSelector('#igo', { state: 'detached' }); await page.waitForTimeout(500);
   await menu('#limp'); await page.setInputFiles('#ifile', tmp('bank.csv')); await page.waitForSelector('#mdeb');
   prev = (await page.innerText('#iprev')).replace(/\s+/g, ' ');
-  ok(prev.includes('3 line(s)') && prev.includes('+$600.00') && prev.includes('$1,345.10') === false && prev.includes('1345.10'), 'bank file: debit/credit columns read: ' + prev);
+  ok(prev.includes('3 line(s)') && prev.includes('+$600.00') && prev.includes('−$1,345.10'), 'bank file: debit/credit columns read: ' + prev);
   await page.click('#igo'); await page.waitForSelector('#igo', { state: 'detached' }); await page.waitForTimeout(500);
   let body2 = await text('#main');
   ok((await page.locator('#ltable tr', { hasText: 'Whatnot balance → Bank' }).count()) === 1, 'payout is one line in the list: Whatnot balance → Bank');

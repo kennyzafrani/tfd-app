@@ -69,12 +69,12 @@ async function payMain(main) {
     ${d.pending_shows.length ? `<div class="note small">Not counted yet (not finalized): ${d.pending_shows.map(s => `<a href="#shows/${s.id}">${esc(s.label)}</a> ${stageTag(s.status)}`).join(' · ')}</div>` : ''}
     <div class="panel"><h3 style="margin-top:0">Pay</h3><div style="overflow-x:auto"><table><tr><th>Person</th><th>Hours</th><th>Hourly pay</th><th>Overtime</th><th>Commission</th><th>Bonus / adj.</th><th>Earned</th><th>Carried in</th><th>Paid</th><th>Balance</th><th></th></tr>
       ${ppl.map(p => { const T = p.totals; return `<tr class="click" data-person="${p.profile_id}"><td><b>${esc(p.name)}</b> <span class="muted small">${p.role}${p.active ? '' : ', inactive'}</span></td>
-        <td>${hrsTxt(T.minutes)}</td><td>${money(Number(T.show_pay_cents) + Number(T.pack_pay_cents) + Number(T.other_pay_cents))}</td><td>${T.ot_premium_cents ? money(T.ot_premium_cents) + ` <span class="muted small">(${hrsTxt(T.ot_minutes)} h)</span>` : '—'}</td>
+        <td>${n0(hrsTxt(T.minutes))}</td><td>${money(Number(T.show_pay_cents) + Number(T.pack_pay_cents) + Number(T.other_pay_cents))}</td><td>${T.ot_premium_cents ? money(T.ot_premium_cents) + ` <span class="muted small">(${hrsTxt(T.ot_minutes)} h)</span>` : '—'}</td>
         <td>${T.commission_cents ? money(T.commission_cents) : '—'}</td><td>${T.bonus_cents || T.adjustment_cents ? money(Number(T.bonus_cents) + Number(T.adjustment_cents)) : '—'}</td>
         <td><b>${money(T.earned_cents)}</b></td><td>${p.carried_cents ? money(p.carried_cents) : '—'}</td><td>${p.paid_cents ? money(p.paid_cents) : '—'}</td>
         <td><b style="${bal(p) > 0 ? '' : 'color:var(--ok)'}">${money(bal(p))}</b></td><td data-stop>${bal(p) > 0 ? `<button class="btn sm primary" data-pay="${p.profile_id}">Mark paid</button>` : ''}</td></tr>`; }).join('')
         || '<tr><td colspan="11" class="muted">No paid team members yet. Add them in Settings → People.</td></tr>'}
-      ${ppl.length ? `<tr class="tot"><td><b>Total</b></td><td>${hrsTxt(sum('minutes'))}</td><td>${money(sum('show_pay_cents') + sum('pack_pay_cents') + sum('other_pay_cents'))}</td><td>${money(sum('ot_premium_cents'))}</td><td>${money(sum('commission_cents'))}</td>
+      ${ppl.length ? `<tr class="tot"><td><b>Total</b></td><td>${n0(hrsTxt(sum('minutes')))}</td><td>${money(sum('show_pay_cents') + sum('pack_pay_cents') + sum('other_pay_cents'))}</td><td>${money(sum('ot_premium_cents'))}</td><td>${money(sum('commission_cents'))}</td>
         <td>${money(sum('bonus_cents') + sum('adjustment_cents'))}</td><td><b>${money(sum('earned_cents'))}</b></td><td>${money(ppl.reduce((a, p) => a + Number(p.carried_cents), 0))}</td><td>${money(ppl.reduce((a, p) => a + Number(p.paid_cents), 0))}</td>
         <td><b>${money(ppl.reduce((a, p) => a + bal(p), 0))}</b></td><td></td></tr>` : ''}</table></div>
       <p class="muted small" style="margin-bottom:0">Click a person for every shift, show and payment behind their numbers.</p></div>
@@ -192,10 +192,10 @@ async function payPerson(main, id) {
     ${rangeBar()}
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
       <div class="panel"><h3 style="margin-top:0">Pay for these dates</h3><table class="kv">
-        ${T.show_minutes ? line('Show hours', money(T.show_pay_cents), `${hrsTxt(T.show_minutes)} h`) : ''}
-        ${T.pack_minutes ? line('Packing hours', money(T.pack_pay_cents), `${hrsTxt(T.pack_minutes)} h`) : ''}
+        ${T.show_minutes ? line('Show hours', money(T.show_pay_cents), `${n0(hrsTxt(T.show_minutes))} h`) : ''}
+        ${T.pack_minutes ? line('Packing hours', money(T.pack_pay_cents), `${n0(hrsTxt(T.pack_minutes))} h`) : ''}
         ${T.ot_premium_cents ? line('Overtime premium', money(T.ot_premium_cents), `${hrsTxt(T.ot_minutes)} h over the weekly limit`) : ''}
-        ${T.other_minutes ? line('Other paid time', money(T.other_pay_cents), `${hrsTxt(T.other_minutes)} h`) : ''}
+        ${T.other_minutes ? line('Other paid time', money(T.other_pay_cents), `${n0(hrsTxt(T.other_minutes))} h`) : ''}
         ${p.role === 'streamer' ? line('Commission', money(T.commission_cents)) : ''}
         ${line('Adjustments', money(T.adjustment_cents))}${line('Bonuses', money(T.bonus_cents))}
         <tr class="tot"><td><b>Earned</b></td><td style="text-align:right"><b>${money(T.earned_cents)}</b></td></tr>
@@ -203,15 +203,15 @@ async function payPerson(main, id) {
         <tr class="tot"><td><b>Balance</b></td><td style="text-align:right"><b>${money(bal)}</b></td></tr></table></div>
       ${S2 ? `<div class="panel"><h3 style="margin-top:0">Sales ${S2.estimate ? '<span class="tag">includes estimates</span>' : ''}</h3><div class="grid stats">
           <div class="panel"><div class="muted small">Revenue</div><b class="big">${money(S2.revenue_cents)}</b></div>
-          <div class="panel"><div class="muted small">Items sold</div><b class="big">${Number(S2.orders).toFixed(0)}</b></div>
+          <div class="panel"><div class="muted small">Items sold</div><b class="big">${n0(Number(S2.orders).toFixed(0))}</b></div>
           <div class="panel"><div class="muted small">Revenue / hour</div><b class="big">${S2.hours ? money(Math.round(S2.revenue_cents / S2.hours)) : '—'}</b></div>
           <div class="panel"><div class="muted small">Items / hour</div><b class="big">${S2.hours ? (S2.orders / S2.hours).toFixed(1) : '—'}</b></div></div>
-        <table><tr><th>Show</th><th>Show length (h)</th><th>Items</th><th>Revenue</th><th>Per show hour</th></tr>${S2.by_show.map(s => `<tr><td><a href="#shows/${s.id}">${esc(s.label)}</a></td><td>${Number(s.hours || 0).toFixed(2)}</td><td>${Number(s.orders).toFixed(0)}</td><td>${money(s.revenue_cents)}</td><td>${s.hours ? money(Math.round(s.revenue_cents / s.hours)) : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No shows.</td></tr>'}</table>
+        <table><tr><th>Show</th><th>Show length (h)</th><th>Items</th><th>Revenue</th><th>Per show hour</th></tr>${S2.by_show.map(s => `<tr><td><a href="#shows/${s.id}">${esc(s.label)}</a></td><td>${Number(s.hours || 0).toFixed(2)}</td><td>${n0(Number(s.orders).toFixed(0))}</td><td>${money(s.revenue_cents)}</td><td>${s.hours ? money(Math.round(s.revenue_cents / s.hours)) : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No shows.</td></tr>'}</table>
         <p class="muted small" style="margin-bottom:0">Safe to show ${esc(p.name)}: sales only.</p></div>` : ''}</div>
     ${p.shifts.length ? `<div class="panel"><h3 style="margin-top:0">Show hours</h3><table><tr><th>Day</th><th>Show</th><th>Time</th><th>Hours</th><th>Rate</th><th>Pay</th><th></th></tr>
       ${p.shifts.map(s => `<tr><td>${dShort(s.start_at)}</td><td><a href="#shows/${s.show_id}">${esc(s.show)}</a></td><td>${tShort(s.start_at)} – ${tShort(s.end_at)}</td><td>${hm(s.minutes)}</td><td>${money(s.rate_cents)}</td><td>${money(s.pay_cents)}${lockTag(s.locked)}</td><td><button class="btn sm" data-es="${s.id}">Edit</button></td></tr>`).join('')}</table></div>` : ''}
     ${p.commission.length ? `<div class="panel"><h3 style="margin-top:0">Commission</h3><table><tr><th>Show</th><th>Orders</th><th>Sales after fees</th><th>Rate</th><th>Commission</th></tr>
-      ${p.commission.map(c => `<tr><td><a href="#shows/${c.show_id}">${esc(c.show)}</a></td><td>${c.orders}</td><td>${money(c.sales_after_fees_cents)}</td><td>${c.commission_bp / 100}%</td><td>${money(c.commission_cents)}</td></tr>`).join('')}</table></div>` : ''}
+      ${p.commission.map(c => `<tr><td><a href="#shows/${c.show_id}">${esc(c.show)}</a></td><td>${n0(c.orders)}</td><td>${money(c.sales_after_fees_cents)}</td><td>${c.commission_bp / 100}%</td><td>${money(c.commission_cents)}</td></tr>`).join('')}</table></div>` : ''}
     ${p.clocks.length || p.role === 'packer' ? `<div class="panel"><div class="head"><h3 style="margin:0">Packing hours</h3><button class="btn sm" id="pclk">Add packing time</button></div>
       <table><tr><th>Day</th><th>Clock in – out</th><th>Hours</th><th>Rate</th><th>Pay</th><th></th></tr>
       ${p.clocks.map(c => `<tr><td>${dShort(c.clock_in)}</td><td>${tShort(c.clock_in)} – ${tShort(c.clock_out)}${c.edited_by ? ` <span class="muted small" title="${esc(c.note || '')}">edited</span>` : ''}</td><td>${hm(c.minutes)}</td><td>${money(c.rate_cents)}</td><td>${money(c.pay_cents)}${lockTag(c.locked)}</td><td><button class="btn sm" data-ec="${c.id}">Edit</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">None.</td></tr>'}</table>

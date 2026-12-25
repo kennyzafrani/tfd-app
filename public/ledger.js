@@ -90,7 +90,7 @@ async function renderLedger() {
         <details class="ms" id="lmenu"><summary>More</summary><div class="msl ledmenu">
           <button class="btn" id="lmove">Move money between accounts</button><button class="btn" id="lret">Log a return</button><button class="btn" id="limp">Import a statement</button>
           <button class="btn" id="lrules">Auto-sort rules</button><button class="btn" id="lstart">Set starting balance</button><button class="btn" id="lexp">Export CSV</button></div></details></div></div>
-    ${Number(d.review) ? `<div class="note warn" id="lrevnote"><b>${d.review} line(s) not sorted yet.</b> They aren't in Came in or Went out until you pick what they are. <button class="btn sm" id="lrevbtn">${LED.review ? 'Show all lines' : 'Show them'}</button></div>` : ''}
+    ${Number(d.review) ? `<div class="note warn" id="lrevnote"><b>${n0(d.review)} line(s) not sorted yet.</b> They aren't in Came in or Went out until you pick what they are. <button class="btn sm" id="lrevbtn">${LED.review ? 'Show all lines' : 'Show them'}</button></div>` : ''}
     <div class="row wrap" style="margin-bottom:10px"><select id="lp" class="inp">${[['thismonth', 'This month'], ['lastmonth', 'Last month'], ['thisyear', 'This year'], ['all', 'All time'], ['custom', 'Custom dates']].map(([k, l]) => `<option value="${k}" ${LED.preset === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       ${LED.preset === 'custom' ? `<input type="date" id="lf" class="inp" value="${esc(LED.from)}"><span class="muted">to</span><input type="date" id="lt" class="inp" value="${esc(LED.to)}">` : ''}
       ${filt ? `<span class="chip">Only ${esc(filt)} <button class="btn sm" id="lclear">Show all</button></span>` : ''}</div>
@@ -113,7 +113,7 @@ async function renderLedger() {
         ${tile('Where we stand', money(d.stand_cents), 'cash + inventory', Number(d.stand_cents) < 0 ? 'var(--bad)' : 'var(--ok)')}</div>
       <h3>Not counted as profit, in these dates</h3>
       <div class="grid stats" id="lother">${tile('Owner money', money(Number(P.owner_in_cents) - Number(P.owner_out_cents)), `put in ${money(P.owner_in_cents)} · taken out ${money(P.owner_out_cents)}`)}
-        ${tile('Moved between accounts', money(P.transfer_cents), 'your own money, not income')}${tile('Refunds', money(P.refund_cents), `${P.refunds} return(s), for your info`)}</div>
+        ${tile('Moved between accounts', money(P.transfer_cents), 'your own money, not income')}${tile('Refunds', money(P.refund_cents), `${n0(P.refunds)} return(s), for your info`)}</div>
       ${Object.keys(P.by_category).length ? `<h3>By type</h3><p class="small" style="margin:0">${Object.entries(P.by_category).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(ledLabel(k))} <b>${money(v)}</b>`).join(' · ')}</p>` : ''}
       ${Object.keys(P.by_tag).some(k => k !== '(no tag)') ? `<h3>By label</h3><p class="small" style="margin:0">${Object.entries(P.by_tag).map(([k, v]) => `${esc(k === '(no tag)' ? '(no label)' : k)} ${v.in ? `<b style="color:var(--ok)">+${money(v.in)}</b>` : ''}${v.in && v.out ? ' ' : ''}${v.out ? `<b>−${money(v.out)}</b>` : ''}`).join(' · ')}</p>` : ''}
       <h3>Show only</h3>
@@ -319,7 +319,7 @@ function ledImport() {
     if (credits) skippedNote.push(`${credits} Whatnot credit line(s) (Reward / Ads credit) left out: they aren't real money.`);
     if (processing) skippedNote.push(`${processing} line(s) still "Processing" at Whatnot left out: import again once they're completed.`);
     const inn = built.filter(r => r.amount_cents > 0).reduce((s, r) => s + r.amount_cents, 0), out = built.filter(r => r.amount_cents < 0).reduce((s, r) => s - r.amount_cents, 0);
-    q('#iprev').innerHTML = `<p class="small"><b>${built.length}</b> line(s): <span style="color:var(--ok)">+${money(inn)}</span> in, −${money(out)} out.${skippedNote.map(s => '<br><span class="muted">' + esc(s) + '</span>').join('')}</p>
+    q('#iprev').innerHTML = `<p class="small"><b>${n0(built.length)}</b> line(s): <span style="color:var(--ok)">+${money(inn)}</span> in, −${money(out)} out.${skippedNote.map(s => '<br><span class="muted">' + esc(s) + '</span>').join('')}</p>
       ${errs.length ? `<div class="note bad small">${errs.slice(0, 5).map(esc).join('<br>')}${errs.length > 5 ? `<br>…and ${errs.length - 5} more` : ''}</div>` : ''}
       <div style="max-height:240px;overflow:auto"><table><tr><th>Date</th><th>What</th><th style="text-align:right">Amount</th></tr>${built.slice(0, 12).map(r =>
         `<tr><td>${ledDate(r.date)}</td><td class="small">${esc(r.description)}${r.category ? ` <span class="tag">${esc(r.category)}</span>` : ''}${r.transfer_to ? ' <span class="tag">moved to Bank</span>' : ''}</td>
@@ -350,7 +350,7 @@ function ledImport() {
       q('#igo').disabled = true;
       const r = await rpc('tfd_ledger_import', { p_account: Number(q('#iac').value), p_file: (q('#ifile').files[0] || {}).name || null, p_rows: built });
       m.remove();
-      toast(`${r.added} added · ${r.skipped} already there${r.review ? ` · ${r.review} not sorted yet` : ''}${r.paired ? ` · ${r.paired} move(s) between accounts matched` : ''}`);
+      toast(`${n0(r.added)} added · ${n0(r.skipped)} already there${r.review ? ` · ${n0(r.review)} not sorted yet` : ''}${r.paired ? ` · ${n0(r.paired)} move(s) between accounts matched` : ''}`);
       if (stillOn('ledger')) renderLedger();
     } catch (x) { q('#ierr').textContent = x.message; q('#igo').disabled = false; }
   };
@@ -376,7 +376,7 @@ async function ledRules() {
     try { const xf = q('#rc').value === '__x';
       const r = await rpc('tfd_ledger_rule_save', { p_id: null, p_match: q('#rm').value, p_account: q('#ra').value ? Number(q('#ra').value) : null, p_tag: q('#rt').value,
         p_category: xf ? null : q('#rc').value || null, p_transfer_account: xf ? Number(q('#rx').value) : null });
-      m.remove(); toast(`Rule added${r.applied ? `, ${r.applied} line(s) sorted` : ''}`); if (stillOn('ledger')) renderLedger(); ledRules();
+      m.remove(); toast(`Rule added${r.applied ? `, ${n0(r.applied)} line(s) sorted` : ''}`); if (stillOn('ledger')) renderLedger(); ledRules();
     } catch (x) { q('#rerr').textContent = x.message; }
   };
   m.querySelectorAll('[data-rd]').forEach(b => b.onclick = async () => {
