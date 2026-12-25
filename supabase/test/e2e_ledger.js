@@ -49,7 +49,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   ok((await stats()).includes('Cash -$110.00') || (await stats()).includes('Cash −$110.00'), 'refund doesn\'t change cash');
   ok((await stats()).includes('Inventory value $200.00'), 'restocked unit back in inventory value ($200)');
   // Dashboard refunds tile
-  await page.goto(BASE + '/#dashboard'); await page.waitForSelector('.tile');
+  await page.goto(BASE + '/#dashboard'); await page.waitForSelector('main .tile');
   ok((await page.innerText('#main')).replace(/\s+/g, ' ').includes('Refunds 1 · $120.00'), 'Dashboard Refunds tile: 1 · $120');
   // edit an entry, undo the return
   await page.goto(BASE + '/#ledger'); await page.waitForSelector('[data-le]');

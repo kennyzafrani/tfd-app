@@ -70,7 +70,7 @@ async function server(method, path, body) {   // the website's own server functi
   if (!r.ok) throw new Error(d.error || 'Request failed');
   return d;
 }
-async function signOut() { const t = loadSession(); saveSession(null); S.state = null;
+async function signOut() { const t = loadSession(); saveSession(null); S.state = null; keepClear();
   if (t) fetch(`${CFG.url}/auth/v1/logout`, { method: 'POST', headers: { apikey: CFG.anonKey, Authorization: 'Bearer ' + t.access } }).catch(() => {}); }
 ['click', 'keydown'].forEach(ev => document.addEventListener(ev, () => { const s = loadSession(); if (s && S.state && S.state.me) { s.last = Date.now(); saveSession(s); } }, true));
 setInterval(() => { if (S.state && S.state.me) token().then(t => { if (!t) boot(); }); }, 30000);
@@ -81,8 +81,18 @@ function toast(msg, bad) {
 }
 
 // ---------------- boot / sign in ----------------
+// The website's settings (Supabase address + public key) are remembered in the browser, so opening the app doesn't wait for them.
+// They're re-read in the background each time; if they ever changed, the page reloads once with the new ones.
+const CFG_KEY = 'tfd_cfg';
+async function loadCfg() {
+  const fresh = async () => { const c = await (await fetch('/api/config')).json(); try { if (c.url) localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch {} return c; };
+  let old = null; try { old = JSON.parse(localStorage.getItem(CFG_KEY)); } catch {}
+  if (!old || !old.url || !old.anonKey) return fresh();
+  fresh().then(c => { if (c.url && (c.url !== old.url || c.anonKey !== old.anonKey)) location.reload(); }).catch(() => {});
+  return old;
+}
 async function boot() {
-  if (!CFG) CFG = await (await fetch('/api/config')).json();
+  if (!CFG) CFG = await loadCfg();
   if (!CFG.url) throw new Error('The website is missing its Supabase settings (SUPABASE_URL / SUPABASE_ANON_KEY in Netlify).');
   S.state = null;
   if (await token()) {
@@ -90,8 +100,9 @@ async function boot() {
     if (S.state.me) return route();
     saveSession(null);
   }
-  const st = await server('GET', '/api/users');
-  if (st.setupNeeded) return renderSetup();
+  // the "is there an admin yet?" question only matters on a brand-new app; a browser that has seen the sign-in screen skips it
+  let known = false; try { known = localStorage.getItem('tfd_ready') === '1'; } catch {}
+  if (!known) { const st = await server('GET', '/api/users'); if (st.setupNeeded) return renderSetup(); try { localStorage.setItem('tfd_ready', '1'); } catch {} }
   renderSignIn();
 }
 function renderSetup() {
@@ -110,6 +121,7 @@ function renderSetup() {
   };
 }
 function renderSignIn() {
+  keepClear();
   const idle = S.idleOut; S.idleOut = false;
   $('#app').innerHTML = `<div class="center"><form class="card" id="lf">
     <h1>The Frame Drop</h1>
@@ -137,7 +149,58 @@ const TABS = [
   { id: 'settings', label: 'Settings', can: p => p.settings !== 'no' },
   { id: 'activity', label: 'Activity Log', can: p => p.activity_log },
 ];
+// ---- a page you already opened shows right away (grey "Updating…" bar, not clickable) while the fresh one loads behind it.
+// Memory only, cleared at sign-out. Scan screens and forms are left out: they must never show old data or lose the cursor.
+const KEEP = new Map(); let keepRun = 0;
+const KEEP_OK = /^(dashboard|inventory(\/(lots|adjustments|stock|platforms|bins|versions))?|shows|payroll|ledger|activity|fulfillment)$/;
+const pageKey = id => { const h = location.hash.slice(1); return !h ? id : h === 'inventory' ? 'inventory/' + INV.sub : h; };
+let shownKey = null;   // the page now in #main, once it has finished loading
+function keepClear() { KEEP.clear(); shownKey = null; }
+function keepLeave() {   // called before the screen is rebuilt: put the page being left aside
+  const m = $('#main'); if (!m || !shownKey) return;
+  if (KEEP_OK.test(shownKey) && m.getElementsByTagName('*').length < 20000) { const box = document.createElement('div'); box.append(...m.childNodes); box.querySelectorAll('[id]').forEach(x => x.removeAttribute('id'));
+    KEEP.delete(shownKey); KEEP.set(shownKey, box); } else KEEP.delete(shownKey);
+  shownKey = null;
+}
+async function keepShow(key, load) {   // load = the page's own render function
+  const run = ++keepRun, main = $('#main'), old = KEEP.get(key);
+  if (old) {
+    const st = document.createElement('div'); st.className = 'stalepage'; st.inert = true; st.setAttribute('aria-hidden', 'true');
+    st.innerHTML = '<div class="stalebar">Updating…</div>'; st.append(old); main.classList.add('loading'); main.after(st);
+  }
+  try { await load(); } finally {
+    document.querySelectorAll('.stalepage').forEach(x => { if (run === keepRun) x.remove(); });
+    main.classList.remove('loading');
+    if (run === keepRun && main.isConnected) shownKey = key;
+  }
+}
+
+// ---- long tables: draw the first rows now and the rest as you scroll down (thousands of rows at once is what made them slow).
+// wire(rows just added) attaches their buttons. Searching, sorting and totals always use every row, not just the drawn ones.
+const TABLE_STEP = 150;
+// keep = redraw with as many rows as were showing (after saving one row, so the page doesn't jump).
+function growTable(tbl, head, rows, rowHtml, wire, empty, keep) {
+  const before = tbl._grow ? tbl._grow.count() : 0; if (tbl._grow) tbl._grow.stop();
+  tbl.innerHTML = `<tbody>${head}${rows.length ? '' : empty || ''}</tbody>`;
+  const body = tbl.tBodies[0]; let n = 0;
+  const foot = document.createElement('div'); foot.className = 'muted small growfoot';
+  const more = () => {
+    if (n >= rows.length) return;
+    const at = body.children.length, part = rows.slice(n, n + TABLE_STEP); n += part.length;
+    body.insertAdjacentHTML('beforeend', part.map(rowHtml).join(''));
+    wire([...body.children].slice(at));
+    foot.textContent = n < rows.length ? `Showing ${n} of ${rows.length}. Scroll down for more.` : '';
+    if (n >= rows.length) stop();
+  };
+  const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { more(); if (n < rows.length) { io.unobserve(foot); io.observe(foot); } } }, { rootMargin: '1500px' });
+  const stop = () => { io.disconnect(); foot.remove(); };
+  tbl._grow = { stop, count: () => n };
+  do more(); while (keep && n < before && n < rows.length);
+  if (n < rows.length) { (tbl.parentElement || tbl).after(foot); io.observe(foot); }
+}
+
 function route() {
+  keepLeave();
   const p = S.state.perms;
   const allowed = TABS.filter(t => t.can(p));
   let id = location.hash.slice(1).split('/')[0] || allowed[0]?.id;
@@ -168,14 +231,9 @@ function route() {
   $('#mmenu').onclick = () => drawer.classList.remove('hidden');
   drawer.onclick = e => { if (e.target === drawer || e.target.closest('a[href]')) drawer.classList.add('hidden'); };
   const tab = TABS.find(t => t.id === id);
-  if (id === 'settings') return renderSettings();
-  if (id === 'activity') return renderActivity();
-  if (id === 'inventory') return renderInventory();
-  if (id === 'shows') return renderShows();
-  if (id === 'dashboard') return renderDashboard();
-  if (id === 'fulfillment') return renderFulfillment();
-  if (id === 'payroll') return renderPayroll();
-  if (id === 'ledger') return renderLedger();
+  const page = { settings: renderSettings, activity: renderActivity, inventory: renderInventory, shows: renderShows, dashboard: renderDashboard,
+    fulfillment: renderFulfillment, payroll: renderPayroll, ledger: renderLedger }[id];
+  if (page) return keepShow(pageKey(id), page);
   $('#main').innerHTML = `<div class="panel placeholder"><h1>${tab.label}</h1>
     <p class="muted">This tab is fully spec'd and gets built in Phase ${tab.phase}.</p></div>`;
 }

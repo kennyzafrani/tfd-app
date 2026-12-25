@@ -28,7 +28,7 @@ h3 { font-size: 0.95rem; margin: 16px 0 8px; }
 .who button:hover { background: #ffffff26; }
 @media (max-width: 760px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
-  main { padding: 16px 16px 60px; }
+  main, .stalepage { padding: 16px 16px 60px; }
   .top { height: auto; flex-direction: row; align-items: center; padding: 8px 12px; gap: 8px; }
   .brand { padding: 0 6px 0 0; font-size: 0.85rem; }
   .tabs { flex-direction: row; overflow-x: auto; gap: 4px; min-width: 0; }
@@ -38,7 +38,7 @@ h3 { font-size: 0.95rem; margin: 16px 0 8px; }
   .who { flex-direction: row; border-top: 0; padding: 0; }
 }
 
-main { max-width: 1280px; width: 100%; margin: 0 auto; padding: 24px 16px 80px; }
+main, .stalepage { max-width: 1280px; width: 100%; margin: 0 auto; padding: 24px 16px 80px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 18px 20px; margin-bottom: 16px; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
 
@@ -115,7 +115,7 @@ a.btn.primary { color: var(--accent-ink); }
 #stbl td:nth-child(2) { min-width: 260px; }
 #stbl td, #stbl th { white-space: nowrap; }
 #stbl td:nth-child(2) { white-space: normal; }
-main { max-width: 1280px; }
+main, .stalepage { max-width: 1280px; }
 
 /* inventory: lot grid, dropdowns, banners */
 .lotwrap { overflow: auto; max-height: 72vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
@@ -180,7 +180,7 @@ th { color: var(--muted); }
   .mtop .brand { padding: 0; font-size: 0.95rem; }
   #mmenu { width: 40px; height: 40px; border: 0; border-radius: 10px; background: #ffffff14; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; cursor: pointer; }
   #mmenu span { display: block; width: 20px; height: 2px; background: #fff; border-radius: 2px; }
-  main { padding: 16px 16px calc(env(safe-area-inset-bottom) + 96px); }
+  main, .stalepage { padding: 16px 16px calc(env(safe-area-inset-bottom) + 96px); }
   .mbot { display: grid; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--navy); padding: 6px 6px calc(env(safe-area-inset-bottom) + 6px); box-shadow: 0 -4px 16px #0003; }
   .mbot a { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px; color: #a9c7b2; text-decoration: none; font-size: 0.72rem; border-radius: 12px; }
   .mbot a svg { width: 24px; height: 24px; fill: currentColor; }
@@ -292,3 +292,8 @@ table.kv td { padding: 6px 4px; }
 .opb.opcard > div { display: block; max-width: none; border: 2px solid var(--accent); background: #fff; }
 .optbl { border-collapse: collapse; margin: 4px 0; font-size: 0.85rem; } .optbl th, .optbl td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-transform: none; letter-spacing: 0; }
 @media (max-width: 900px) { .op { left: 0; right: 0; bottom: 0; top: 0; width: auto; height: auto; border-radius: 0; } .top .opbtn { display: none; } }
+/* the last copy of a page, shown while the fresh one loads (app.js keepShow) */
+main.loading{display:none}
+.stalepage{position:relative;opacity:.72;pointer-events:none;user-select:none}
+.stalebar{position:absolute;top:4px;right:16px;z-index:5;padding:3px 10px;border-radius:6px;background:var(--line);color:var(--muted,#666);font-size:12px;width:max-content}
+.growfoot{padding:10px 0;text-align:center}

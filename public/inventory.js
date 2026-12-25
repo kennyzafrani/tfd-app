@@ -22,7 +22,7 @@ async function renderInventory() {
     <div id="inv"></div>`;
   const el = $('#inv');
   try {
-    INV.fv = await rpc('tfd_field_values');
+    if (!INV.lot) rpc('tfd_field_values').then(v => { INV.fv = v; }).catch(() => {});   // past values for the dropdowns in windows; the page doesn't wait for them (an open lot loads its own)
     await ({ lots: invLots, adjustments: invAdjust, stock: invStock, platforms: invPlatforms, bins: invBins, versions: invVersions })[INV.sub](el);
   } catch (e) { el.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; }
 }
@@ -709,22 +709,23 @@ async function invStock(el) {
   const cols = [['sku', 'SKU'], ['name', 'Product'], ['upc', 'UPC'], ['bin', 'Bin'], ['on_hand', 'On hand'], ...PLATS, ['held', 'Held'], ['sold_not_packed', 'Sold, not packed'], ['available', 'Available'],
     ['floor_tiktok', 'Floor (TikTok)'], ['floor_whatnot', 'Floor (Whatnot)'], ['value_cents', 'Value at cost'], ['last_received', 'Last received'], ['sold_30', 'Sold 30d']];
   const hay = s => [s.sku, s.name, s.brand, s.model, s.color_code, s.color_name, s.lens_size, s.upc, s.category, s.subcategory, s.specs, s.bin, ...(s.lots || []), ...(s.suppliers || [])].filter(Boolean).join(' ').toLowerCase();
-  const moved = x => { bySku[x.sku] = x; setPlat(stock.find(s => s.sku === x.sku)); draw(); };
-  const draw = () => {
+  const moved = x => { bySku[x.sku] = x; setPlat(stock.find(s => s.sku === x.sku)); draw(true); };
+  const draw = keep => {
     let rows = stock.filter(s => (q.show === 'all' || (q.show === 'in' ? s.on_hand > 0 : s.on_hand === 0)) && (!q.brand || s.brand === q.brand) && (!q.bin || s.bin === q.bin) && (!q.plat || s[q.plat] > 0) && (!q.q || hay(s).includes(q.q.toLowerCase())));
     rows.sort((a, b) => { const x = a[q.sort], y = b[q.sort]; return (x === y ? 0 : x === null || x === undefined ? 1 : y === null || y === undefined ? -1 : x > y ? 1 : -1) * q.dir; });
-    $('#stbl').innerHTML = `<tr>${cols.map(([k, l]) => `<th data-sort="${k}" style="cursor:pointer;white-space:nowrap">${l}${q.sort === k ? (q.dir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr>
-      ${rows.map(s => `<tr data-sku="${s.sku}" class="click"><td class="mono">${s.sku}</td>
+    const head = `<tr>${cols.map(([k, l]) => `<th data-sort="${k}" style="cursor:pointer;white-space:nowrap">${l}${q.sort === k ? (q.dir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr>`;
+    growTable($('#stbl'), head, rows, s => `<tr data-sku="${s.sku}" class="click"><td class="mono">${s.sku}</td>
         <td><div class="row" style="flex-wrap:nowrap">${s.on_hand > 0 ? `<button class="btn sm" data-mv="${s.sku}" title="Choose how many units go to Whatnot, TikTok or Unassigned">Move</button>` : ''}${s.image_url ? `<img src="${esc(s.image_url)}" alt="" style="width:36px;height:36px;object-fit:cover;border-radius:6px">` : ''}
           <div><b>${esc(prodLabel(s))}</b><div class="muted small">${esc(prodSub(s))}${s.color_name ? ' · ' + esc(s.color_name) : ''}</div></div></div></td>
         <td class="small mono">${esc(s.upc || '')}</td><td>${s.bin === 'NOT_ASSIGNED' ? '<span class="tag off">NOT_ASSIGNED</span>' : esc(s.bin || '—')}</td><td>${s.on_hand}</td>
         ${PLATS.map(([k]) => `<td class="pcell" data-p="${k}">${s[k] > 0 ? `<b>${s[k]}</b>` : '<span class="muted">0</span>'}</td>`).join('')}<td>${s.held}</td><td>${s.sold_not_packed}</td>
         <td>${s.available}${s.available > 0 && s.available <= s.low_stock_effective ? ' <span class="tag off">Low</span>' : ''}</td>
         ${s.cost_pending_units ? '<td colspan="2"><span class="tag off" title="Received but not on the invoice. Enter the cost on its lot to use it in shows">Cost pending</span></td>' : `<td class="mono">${s.floor_tiktok === null ? '—' : money(s.floor_tiktok)}</td><td class="mono">${s.floor_whatnot === null ? '<span class="muted">not set</span>' : money(s.floor_whatnot)}</td>`}
-        <td class="mono">${money(s.value_cents)}</td><td class="small">${esc(s.last_received || '—')}</td><td>${s.sold_30}</td></tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">Nothing matches.</td></tr>`}`;
+        <td class="mono">${money(s.value_cents)}</td><td class="small">${esc(s.last_received || '—')}</td><td>${s.sold_30}</td></tr>`, trs => trs.forEach(tr => {
+      tr.onclick = () => skuDrawer(tr.dataset.sku, () => invStock(el), bySku[tr.dataset.sku], moved);
+      const b = tr.querySelector('[data-mv]'); if (b) b.onclick = e => { e.stopPropagation(); skuMove(stock.find(s => s.sku === b.dataset.mv), bySku[b.dataset.mv], moved); };
+    }), `<tr><td colspan="${cols.length}" class="muted">Nothing matches.</td></tr>`, keep);
     el.querySelectorAll('[data-sort]').forEach(th => th.onclick = () => { if (q.sort === th.dataset.sort) q.dir *= -1; else { q.sort = th.dataset.sort; q.dir = 1; } draw(); });
-    el.querySelectorAll('[data-sku]').forEach(tr => tr.onclick = () => skuDrawer(tr.dataset.sku, () => invStock(el), bySku[tr.dataset.sku], moved));
-    el.querySelectorAll('[data-mv]').forEach(b => b.onclick = e => { e.stopPropagation(); skuMove(stock.find(s => s.sku === b.dataset.mv), bySku[b.dataset.mv], moved); });
   };
   el.innerHTML = `<div class="panel"><div class="head"><div><h2>Stock</h2><div class="muted small">${stock.length} SKUs · ${totals.units} units · ${money(totals.value)} at cost · click a row to see or edit everything</div></div>
       <button class="btn" id="exw" title="Every unit assigned to Whatnot">Export for Whatnot</button></div>
@@ -1086,20 +1087,20 @@ async function invPlatforms(el) {
       <p class="muted small" style="margin-bottom:0">Type new Whatnot / TikTok counts on a row and click Save. "Holding" = units in shows not finalized yet; they stay with that platform.</p></div>`;
   const showU = () => { const w = Number($('#pw').value) || 0, t = Number($('#pt').value) || 0; $('#pu').textContent = (100 - w - t) + '%'; $('#pu').style.color = w + t > 100 ? 'var(--bad)' : ''; };
   $('#pw').oninput = showU; $('#pt').oninput = showU; showU();
-  const draw = () => {
+  const byKey = Object.fromEntries(d.rows.map(r => [r.sku, r])), picked = new Set(); let shown = [];
+  const draw = keep => {
     const q = PLAT.q.toLowerCase();
     const rows = d.rows.filter(r => (!PLAT.only || r.unassigned > 0) && (!q || [r.sku, r.name, r.brand, r.model, r.upc].some(x => String(x || '').toLowerCase().includes(q)))
       && (!PLAT.lot || (r.lots || {})[PLAT.lot] != null) && (!PLAT.sup || (r.suppliers || []).includes(PLAT.sup)) && (!PLAT.brand || r.brand === PLAT.brand));
-    $('#ptbl').innerHTML = `<tr><th><input type="checkbox" id="pall"></th><th>SKU</th><th>Product</th><th>On hand</th><th>Whatnot</th><th>TikTok</th><th>Unassigned</th><th></th></tr>
-      ${rows.map(r => `<tr data-k="${r.sku}"><td><input type="checkbox" class="psel" value="${r.sku}"></td><td class="mono">${r.sku}</td>
+    shown = rows; picked.clear();
+    growTable($('#ptbl'), `<tr><th><input type="checkbox" id="pall"></th><th>SKU</th><th>Product</th><th>On hand</th><th>Whatnot</th><th>TikTok</th><th>Unassigned</th><th></th></tr>`,
+      rows, r => `<tr data-k="${r.sku}"><td><input type="checkbox" class="psel" value="${r.sku}" ${picked.has(r.sku) ? 'checked' : ''}></td><td class="mono">${r.sku}</td>
         <td><b>${esc(r.name || [r.brand, r.model].filter(Boolean).join(' '))}</b><div class="muted small">${esc([r.brand, r.color_name].filter(Boolean).join(' · '))}</div></td>
         <td>${r.on_hand}${PLAT.lot ? `<div class="muted small">${(r.lots || {})[PLAT.lot] || 0} left from this lot</div>` : ''}</td>
         <td><input class="inp pw" type="number" min="0" style="width:70px" value="${r.whatnot}">${r.held_whatnot ? `<div class="muted small">holding ${r.held_whatnot}</div>` : ''}</td>
         <td><input class="inp pt" type="number" min="0" style="width:70px" value="${r.tiktok}">${r.held_tiktok ? `<div class="muted small">holding ${r.held_tiktok}</div>` : ''}</td>
-        <td class="pun">${r.unassigned > 0 ? `<b style="color:var(--warn)">${r.unassigned}</b>` : r.unassigned}</td><td><button class="btn sm primary hidden psv">Save</button></td></tr>`).join('')
-        || `<tr><td colspan="8" class="muted">${d.rows.length ? 'Nothing matches.' : 'No stock yet. Confirm a lot and it splits here automatically.'}</td></tr>`}`;
-    $('#ptbl').querySelectorAll('tr[data-k]').forEach(tr => {
-      const r = d.rows.find(x => x.sku === tr.dataset.k), w = tr.querySelector('.pw'), t = tr.querySelector('.pt'), b = tr.querySelector('.psv');
+        <td class="pun">${r.unassigned > 0 ? `<b style="color:var(--warn)">${r.unassigned}</b>` : r.unassigned}</td><td><button class="btn sm primary hidden psv">Save</button></td></tr>`, trs => trs.forEach(tr => {
+      const r = byKey[tr.dataset.k], w = tr.querySelector('.pw'), t = tr.querySelector('.pt'), b = tr.querySelector('.psv');
       const ch = () => { const u = r.on_hand - (Number(w.value) || 0) - (Number(t.value) || 0); tr.querySelector('.pun').innerHTML = u < 0 ? `<b style="color:var(--bad)">${u}</b>` : u;
         b.classList.toggle('hidden', Number(w.value) === r.whatnot && Number(t.value) === r.tiktok); };
       w.oninput = ch; t.oninput = ch;
@@ -1107,18 +1108,16 @@ async function invPlatforms(el) {
         const args = { p_sku: r.sku, p_whatnot: Number(w.value) || 0, p_tiktok: Number(t.value) || 0, p_reason: null };
         let x = await rpc('tfd_split_set', args);
         if (x.needs_confirm) { if (!await liveRisk(x.warnings)) return; x = await rpc('tfd_split_set', { ...args, p_confirm: true }); }
-        Object.assign(r, x); toast('Saved ' + r.sku); draw(); bindSel(); } catch (e) { toast(e.message, true); } };
-    });
-    bindSel();
+        Object.assign(r, x); toast('Saved ' + r.sku); draw(true); } catch (e) { toast(e.message, true); } };
+      const c = tr.querySelector('.psel'); c.onchange = () => { c.checked ? picked.add(c.value) : picked.delete(c.value); updSel(); };
+    }), `<tr><td colspan="8" class="muted">${d.rows.length ? 'Nothing matches.' : 'No stock yet. Confirm a lot and it splits here automatically.'}</td></tr>`, keep);
+    $('#pall').onchange = () => { picked.clear(); if ($('#pall').checked) shown.forEach(r => picked.add(r.sku));   // every row that matches, drawn yet or not
+      el.querySelectorAll('.psel').forEach(c => { c.checked = $('#pall').checked; }); updSel(); };
+    updSel();
   };
-  const sel = () => [...el.querySelectorAll('.psel:checked')].map(c => c.value);
-  const bindSel = () => {
-    const upd = () => { const n = sel().length; $('#aw').disabled = !n; $('#at').disabled = !n; $('#pmv').disabled = !n; $('#pmv').textContent = `Move selected${n ? ` (${n})` : ''}…`;
-      $('#aw').textContent = `Unassigned → Whatnot${n ? ` (${n})` : ''}`; $('#at').textContent = `Unassigned → TikTok${n ? ` (${n})` : ''}`; };
-    el.querySelectorAll('.psel').forEach(c => c.onchange = upd);
-    if ($('#pall')) $('#pall').onchange = () => { el.querySelectorAll('.psel').forEach(c => c.checked = $('#pall').checked); upd(); };
-    upd();
-  };
+  const sel = () => shown.filter(r => picked.has(r.sku)).map(r => r.sku);
+  const updSel = () => { const n = picked.size; $('#aw').disabled = !n; $('#at').disabled = !n; $('#pmv').disabled = !n; $('#pmv').textContent = `Move selected${n ? ` (${n})` : ''}…`;
+    $('#aw').textContent = `Unassigned → Whatnot${n ? ` (${n})` : ''}`; $('#at').textContent = `Unassigned → TikTok${n ? ` (${n})` : ''}`; };
   const assign = async p => { try { const x = await rpc('tfd_split_assign', { p_skus: sel(), p_platform: p }); toast(`${x.units} unit(s) of ${x.skus} SKU(s) → ${p === 'whatnot' ? 'Whatnot' : 'TikTok'}`); invPlatforms(el); } catch (e) { toast(e.message, true); } };
   $('#aw').onclick = () => assign('whatnot'); $('#at').onclick = () => assign('tiktok');
   $('#pq').oninput = () => { PLAT.q = $('#pq').value; draw(); };
