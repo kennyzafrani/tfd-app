@@ -140,6 +140,16 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   lot = await page.evaluate(id => rpc('tfd_receipt', { p_id: id }), lotId);
   ok(lot.status === 'confirmed', 'lot is confirmed');
 
+  // a tool call that leaves out arguments with no default (Dec 25 bug: ledger entry without p_id / p_other_account) still runs
+  const acct = Number(execFileSync('psql', ['-h', '/home/postgres', '-p', '5499', '-U', 'postgres', '-d', 'tfd_e2e', '-Atc', 'select min(id) from ledger_accounts']).toString().trim());
+  const pend = page.evaluate(a => opRun('tfd_ledger_entry_save', { p_date: '2026-12-24', p_account: a, p_direction: 'out', p_category: 'Shipping & supplies', p_amount_cents: 100000, p_tag: '', p_description: 'test supplies', change_summary: 'Add $1,000.00 out' }), acct);
+  await page.waitForTimeout(1000);   // two Confirm buttons with the same text within 0.8 s count as a double-click (e2e_dbl)
+  await page.evaluate(() => { const b = [...document.querySelectorAll('#op .opcard [data-yes]')]; b[b.length - 1].click(); });
+  const led = await pend;
+  ok(!led.err && !/Could not find/.test(led.text), 'ledger entry from the operator saves with blanks left out: ' + led.text.slice(0, 120));
+  const extra = await page.evaluate(() => opRun('tfd_stock', { made_up_arg: 1, result_filter: '7001' }));
+  ok(!extra.err, 'an argument the function does not have is dropped, not sent');
+
   // a plain answer with a table
   await page.fill('#opm', 'what is my profit this month'); await page.click('#opsend');
   await page.waitForSelector('#oplog .optbl');

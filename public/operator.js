@@ -29,6 +29,8 @@ Floor = lowest sale price where item profit >= 10% of cost. Streamers see the fl
 back, returns never change commission or pay. Shipping/packaging are not part of show profit. A Whatnot payout is a transfer between ledger accounts, never income.
 
 # How to work
+- Names that must match the app (ledger categories and tags, bins, reasons, people, brands): use them exactly as a look-up gives them, never a
+  close guess; if unsure, look them up first.
 - Find ids by looking them up (tfd_shows, tfd_receipts, tfd_stock with result_filter, tfd_users, tfd_lineup_options). Never guess an id.
 - Big look results: pass result_filter (text to keep, e.g. a brand, SKU, UPC or name) to get only matching items. If a result says it was cut, narrow it.
 - Receiving a lot happens right here in the chat, start to finish:
@@ -192,8 +194,11 @@ async function opRun(name, input) {
       const d = await rpc('tfd_show_import', { p_show: s.id, p_file_name: f.name, p_file_path: path, p_rows: rows });
       return { text: opResultText(d) };
     }
-    const args = { ...input }; delete args.change_summary; delete args.result_filter;
-    if ((OP_ARGS[name] || []).some(a => a[0] === 'p_client_id')) args.p_client_id = crypto.randomUUID();
+    // send exactly the function's own arguments: one the AI left out that has no default goes as null (blank), so the database
+    // always finds the function (Dec 25 bug: a ledger entry without p_id / p_other_account → "Could not find the function")
+    const spec = OP_ARGS[name] || [], args = {};
+    for (const [a, , hasDefault] of spec) { if (a in input) args[a] = input[a]; else if (!hasDefault) args[a] = null; }
+    if (spec.some(a => a[0] === 'p_client_id')) args.p_client_id = crypto.randomUUID();
     const d = await rpc(name, args);
     return { text: opResultText(kind === 'look' ? opFilter(d, input.result_filter) : d) };
   } catch (e) { return { text: 'Error: ' + e.message, err: true }; }
