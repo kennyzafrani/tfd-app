@@ -89,6 +89,8 @@ Deno.serve(async (req) => {
     const u = msg.usage;
     const usage = { input_tokens: u.input_tokens + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0), output_tokens: u.output_tokens,
       cost_usd: Math.round((u.input_tokens * PRICE_IN + (u.cache_creation_input_tokens || 0) * PRICE_CW + (u.cache_read_input_tokens || 0) * PRICE_CR + u.output_tokens * PRICE_OUT) * 1000) / 1000 };
+    // one line per call in the function's logs (numbers only, never the conversation): lets Claude check real cost per task later
+    console.log(JSON.stringify({ op_usage: { in: u.input_tokens, cache_write: u.cache_creation_input_tokens || 0, cache_read: u.cache_read_input_tokens || 0, out: u.output_tokens, usd: usage.cost_usd, stop: msg.stop_reason, model: msg.model } }));
     if (msg.stop_reason === 'refusal') return reply(502, { error: 'The AI declined to answer that. Try rewording it.', usage });
     return reply(200, { content: msg.content, stop_reason: msg.stop_reason, usage, model: msg.model });
   } catch (e) {

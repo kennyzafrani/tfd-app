@@ -123,7 +123,10 @@ async function supabase(req, res, url) {
         content = [say('Making the show.'), use('tfd_show_save', { p_id: null, p: { type: 'live', platform: 'whatnot', name: 'Operator test show', list_id: null, fees: null, people: [{ profile_id: st && st.id, role: 'streamer' }] }, change_summary: `Start a live Whatnot show "Operator test show" with ${st && st.name} as streamer.` })];
       }
       else if (prev.name === 'tfd_show_save') content = [say(tr.is_error ? 'That failed: ' + res_ : `Show #${res_} is live.`)];
-      else if (prev.name === 'receive_lot') content = [say('The receiving window is open with your files.')];
+      else if (prev.name === 'lot_load') content = [say(/#3 \(unit_cost\)/.test(res_) ? 'Row 3 has no cost; the admin said $12.' : 'Loaded.'), use('lot_edit', { set: [{ rows: [3], field: 'unit_cost', value: '12' }], supplier: 'Test Optics' })];
+      else if (prev.name === 'lot_edit') content = [use('lot_create', {})];
+      else if (prev.name === 'lot_create') { const id = (res_.match(/Draft lot #(\d+)/) || [])[1]; content = [say(`Draft lot #${id} is made.`), use('tfd_receipt_confirm', { p_id: Number(id), change_summary: `Confirm lot #${id}: 4 units into stock.` })]; }
+      else if (prev.name === 'tfd_receipt_confirm') content = [say(tr.is_error ? 'Confirm failed: ' + res_ : 'Lot confirmed, units are in stock.')];
       else content = [say('Done.')];
     } else {
       const full = lastM.content.filter(x => x.type === 'text').map(x => x.text).join('\n'), text = full.split('\n\n[App]')[0];
@@ -132,7 +135,7 @@ async function supabase(req, res, url) {
       else if (/how many/i.test(text)) content = [{ type: 'thinking', thinking: '', signature: 'sig-1' }, say('Looking it up.'), use('tfd_stock', { result_filter: '7001' })];
       else if (/remove/i.test(text)) content = [use('tfd_adjust', { p_sku: sku, p_direction: 'out', p_qty: 1, p_reason: 'damaged', change_summary: `Remove 1 unit of SKU ${sku} (damaged).` })];
       else if (/show/i.test(text)) content = [use('tfd_lineup_options', {})];
-      else if (/receive/i.test(text)) content = [use('receive_lot', { note: 'Supplier is Test Optics.', files: [] })];
+      else if (/receive/i.test(text)) content = [use('lot_load', { files: [] })];
       else content = [say('| Show | Profit |\n|---|---|\n| **Test** | $1.00 |')];
     }
     return json(res, 200, { content, stop_reason: content.some(x => x.type === 'tool_use') ? 'tool_use' : 'end_turn', usage: { input_tokens: 20000, output_tokens: 300, cost_usd: 0.012 }, model: 'claude-opus-5-5' });

@@ -62,7 +62,7 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   ok(last.tools.length > 130 && last.tools.every(t => /^[a-z][a-z0-9_]*$/.test(t.name) && t.input_schema.type === 'object'), `${last.tools.length} tools sent`);
   const adj = last.tools.find(t => t.name === 'tfd_adjust');
   ok(adj.input_schema.required.includes('change_summary') && adj.input_schema.required.includes('p_sku') && !adj.input_schema.required.includes('p_note'), 'change tools need a change summary; required args from the database');
-  ok(last.tools.find(t => t.name === 'receive_lot') && last.tools.find(t => t.name === 'import_show_file') && last.guide.includes('Money is in cents'), 'page tools + app guide sent');
+  ok(last.tools.find(t => t.name === 'lot_load') && last.tools.find(t => t.name === 'lot_create') && last.tools.find(t => t.name === 'import_show_file') && last.guide.includes('Money is in cents'), 'page tools + app guide sent');
   ok(last.messages.length === 3 && last.messages[1].content[0].type === 'thinking' && last.messages[2].content[0].type === 'tool_result', 'AI answer sent back unchanged, then the tool result');
   const res1 = JSON.parse(last.messages[2].content[0].content);
   ok(res1.length === 1 && res1[0].upc === '7001', 'result_filter kept only the matching SKU');
@@ -117,20 +117,28 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   ok(vend.dups.length === 1 && vend.dups[0][0] === 2 && vend.dups[0][1] === 3 && vend.rows[3].color_code === '50F-0042' && vend.rows[2].color_code === '50F', 'same product, different barcode: second one\'s color code gets the last 4 barcode digits (Kenny\'s rule)');
   ok(vend.extra.includes('COO') && vend.extra.includes('TYPE') && vend.extra.includes('DESCRIPTION (as on the file)'), 'the file\'s other columns are kept for the AI');
 
-  // receiving from files attached in the chat → the receiving window → draft lot → the operator hears about it
+  // receiving from files attached in the chat, all the way in the chat: load (page reads the rows) → fix → draft → Confirm card → stock
   const csv = path.join(OUT, 'op_count.csv');
   fs.writeFileSync(csv, 'Brand,Model / Name,UPC,Received Qty,Unit Cost\nTestbrand,RB-T1 901 50 Black,0012345000017,2,40.5\nTestbrand,RB-T2,123456789012,1,20\nTestbrand,OB-9,555000111333,1,\n');
   await page.setInputFiles('#opf', [csv]);
   ok((await page.textContent('#opfiles')).includes('op_count.csv'), 'attached file shown');
   await page.fill('#opm', 'receive this lot'); await page.click('#opsend');
-  await page.waitForSelector('#aitbl tr[data-air]');
-  const rl = await lastCall();
-  ok(rl.turns && rl.turns[0].text.startsWith('Supplier is Test Optics.') && rl.turns[0].files[0].text.startsWith('#,brand,upc,model,invoiced_qty,received_qty,unit_cost\n1,'), 'receiving window opened with the chat\'s file and note, sheet loaded by the page');
-  ok(await page.locator('#aitbl tr[data-air]').count() === 3, '3 rows in the receiving window');
-  await page.click('#aigo'); await page.waitForSelector('#confirm');
-  await page.fill('#opm', 'thanks'); await page.click('#opsend');
-  await page.waitForFunction(() => /I see draft lot #\d+ is made/.test(document.querySelector('#oplog').textContent));
-  ok(true, 'the operator is told the draft lot was made');
+  await page.waitForSelector('#op .opcard [data-yes]');
+  const calls = await page.evaluate(() => OP.msgs);
+  const userWithFile = calls.filter(m => m.role === 'user').find(m => JSON.stringify(m).includes('op_count.csv'));
+  ok(JSON.stringify(userWithFile).includes('is a lot spreadsheet the app can read itself') && !userWithFile.content.some(c => c.type === 'document'), 'the AI gets the sheet\'s shape, not the whole file');
+  const loadRes = calls.flatMap(m => Array.isArray(m.content) ? m.content : []).find(c => c.type === 'tool_result' && /loaded rows #1–#3/.test(c.content));
+  ok(loadRes && /#3 \(unit_cost\)/.test(loadRes.content) && /OB-9/.test(loadRes.content) && !/RB-T2/.test(loadRes.content.split('Rows that need a look')[1] || 'RB-T2'), 'lot_load: summary + only the row that needs a look');
+  ok(/Draft lot #\d+ is made/.test(await page.textContent('#oplog')), 'the operator made the draft lot itself (no extra window)');
+  ok(await page.locator('#aitbl').count() === 0, 'no receiving window opened');
+  const lotId = Number((await page.textContent('#oplog')).match(/Draft lot #(\d+) is made/)[1]);
+  let lot = await page.evaluate(id => rpc('tfd_receipt', { p_id: id }), lotId);
+  ok(lot.status === 'draft' && lot.lines.length === 3 && lot.supplier === 'Test Optics' && lot.lines.find(l => l.upc === '555000111333').unit_cost_cents === 1200, 'draft lot has the 3 rows, the fixed cost and the supplier');
+  await page.click('#op .opcard [data-yes]');
+  await page.waitForFunction(() => /Lot confirmed|Confirm failed/.test(document.querySelector('#oplog').textContent));
+  ok((await page.textContent('#oplog')).includes('Lot confirmed'), 'Confirm in the chat puts the lot into stock: ' + ((await page.textContent('#oplog')).match(/Confirm failed.*/) || [''])[0].slice(0, 200));
+  lot = await page.evaluate(id => rpc('tfd_receipt', { p_id: id }), lotId);
+  ok(lot.status === 'confirmed', 'lot is confirmed');
 
   // a plain answer with a table
   await page.fill('#opm', 'what is my profit this month'); await page.click('#opsend');

@@ -55,7 +55,7 @@ const OP_TOOLS = {
   tfd_receipts: ['look', 'All lots (drafts and confirmed): supplier, invoice #, date, rows, units, status.'],
   tfd_receipt: ['look', 'One lot with every row (brand, model, color, size, UPC, invoiced, received, unit cost, matches, problems) and its status.'],
   tfd_lot_report: ['look', 'A confirmed lot\'s report: units by SKU, invoiced vs received, cost totals, platforms.'],
-  tfd_receipt_create: ['draft', 'Make a draft lot from rows. Small lots only (typed in chat). For files use receive_lot instead. Rows: [{brand, upc, model, color_code, color_name, lens_size, invoiced_qty, received_qty, unit_cost_cents, retail_cents, bin_code, specs, not_on_invoice, category, subcategory, weight_oz, image_url}]. Blank cells get the lot defaults.', { p_lines: 'array of row objects' }],
+  tfd_receipt_create: ['draft', 'Make a draft lot from rows. Prefer lot_load / lot_edit / lot_create (the page keeps the rows; nothing to retype). Rows: [{brand, upc, model, color_code, color_name, lens_size, invoiced_qty, received_qty, unit_cost_cents, retail_cents, bin_code, specs, not_on_invoice, category, subcategory, weight_oz, image_url}]. Blank cells get the lot defaults.', { p_lines: 'array of row objects' }],
   tfd_receipt_line_save: ['draft', 'Add (p_line_id null) or edit a row on a DRAFT lot. Fields as in tfd_receipt_create, plus map_sku (match to an existing SKU), confirmed_new (it is a new product), update_catalog.', { p_fields: '{field: value}' }],
   tfd_receipt_line_delete: ['draft', 'Delete a row from a DRAFT lot.'],
   tfd_receipt_column_set: ['draft', 'Fill one column on a DRAFT lot.', { p_field: 'invoiced_qty, received_qty, unit_cost_cents or retail_cents', p_value: 'the value as text (cents for money)', p_only_empty: 'only blank cells' }],

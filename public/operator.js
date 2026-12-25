@@ -6,7 +6,7 @@
 
 const OP_MAX_STEPS = 40;          // tool rounds for one message before it stops and asks
 const OP_RESULT_MAX = 30000;      // characters of one tool result sent to the AI
-const OP_TEXT_FILE_MAX = 20000;   // characters of a text/CSV file shown to the AI (big files go through receive_lot / import_show_file)
+const OP_TEXT_FILE_MAX = 20000;   // characters of a text/CSV file shown to the AI (lot spreadsheets go through lot_load, show reports through import_show_file)
 const OP_ROLES = ['admin', 'claude'];
 
 const OP_GUIDE = `# The app (TheFrameDrop ops app)
@@ -31,9 +31,14 @@ back, returns never change commission or pay. Shipping/packaging are not part of
 # How to work
 - Find ids by looking them up (tfd_shows, tfd_receipts, tfd_stock with result_filter, tfd_users, tfd_lineup_options). Never guess an id.
 - Big look results: pass result_filter (text to keep, e.g. a brand, SKU, UPC or name) to get only matching items. If a result says it was cut, narrow it.
-- Receiving a lot from files (count sheet, invoice PDF/photos/Excel/CSV): call receive_lot. It opens the receiving window with the files the admin
-  attached, which loads any size of spreadsheet itself and makes the draft lot. Then review the draft (tfd_receipt) and flag every invoiced vs received
-  difference; confirming the count (tfd_receipt_confirm) is a change.
+- Receiving a lot happens right here in the chat, start to finish:
+  1. Spreadsheet (count sheet, vendor invoice CSV/Excel, any size): lot_load. The app reads every row itself and tells you what it couldn't settle;
+     you only see those rows (lot_rows shows any others). If it can't find the columns, look at the file's first lines and call lot_load again with
+     columns = {file header: field}. PDF or photo invoice: read it yourself and add the rows with lot_edit add.
+  2. Fix what's clear with lot_edit (set by row #); ask the admin about anything unclear (one short list of questions, not one at a time).
+  3. When the rows are right (or the admin says go), lot_create makes the draft lot. Then offer tfd_receipt_confirm right away (its Confirm card
+     is the admin's OK to put the units into stock); if it is refused, the error says what's missing: fix it and offer again.
+  Never retype rows the app already loaded.
 - After a show: import_show_file with the TikTok "To Ship" CSV or Whatnot show report the admin attached, enter start/end + shifts (tfd_show_hours_save)
   and ad spend, fix clear matches, ask about anything unclear, show the review (tfd_show_review). Finalize ONLY when the admin says "finalize".
 - Receiving rules from the admin: what he attaches is what goes in. One quantity per item = both invoiced and received. Supplier and invoice #
@@ -43,12 +48,22 @@ back, returns never change commission or pay. Shipping/packaging are not part of
 - Messages that start with [App] come from the app (time, page, what happened in a window), not from the admin.`;
 
 // page-only tools (the operator's own; not database functions)
+const OP_LOT_FIELDS = 'brand, upc, model, color_code, color_name, lens_size, received_qty, unit_cost (dollars), retail (dollars), bin, specs, category, subcategory, weight_oz, image_url, not_on_invoice (true/false), note';
 const OP_PAGE = {
+  lot_load: ['draft', 'Load lot spreadsheets the admin attached (count sheet, vendor invoice CSV/Excel, any size) into the lot being built in this chat. The app reads every row itself (vendor headers, totals line, description split, twin barcodes) and answers with a summary plus only the rows that need a look. Nothing is saved yet.',
+    { files: { type: 'array', items: { type: 'string' }, description: 'attached file names ([] = the files from the admin\'s latest message with files)' },
+      columns: { type: 'object', additionalProperties: { type: 'string' }, description: `optional, only when the app couldn't find the columns: {"file header": field}. Fields: ${OP_LOT_FIELDS}, supplier, invoice_no, date` } }, ['files']],
+  lot_edit: ['draft', `Change the lot being built in this chat (before lot_create). Values are text ("" = blank). Fields: ${OP_LOT_FIELDS}.`,
+    { set: { type: 'array', items: { type: 'object', properties: { rows: { type: 'array', items: { type: 'integer' }, description: 'row #s; [0] = every row' }, field: { type: 'string' }, value: { type: 'string' } }, required: ['rows', 'field', 'value'] } },
+      add: { type: 'array', items: { type: 'object', additionalProperties: { type: 'string' } }, description: 'new rows {field: value}' },
+      remove: { type: 'array', items: { type: 'integer' }, description: 'row #s to take out' },
+      supplier: { type: 'string' }, invoice_no: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD received' },
+      start_over: { type: 'boolean', description: 'true = clear the lot being built first' } }, []],
+  lot_rows: ['look', 'Show rows of the lot being built in this chat as CSV (with row #).',
+    { rows: { type: 'array', items: { type: 'integer' }, description: 'row #s ([] = all)' }, result_filter: { type: 'string', description: 'optional: only rows containing this text' } }, []],
+  lot_create: ['draft', 'Make the draft lot from the rows built in this chat (blank cells get the lot defaults), check that every row and unit arrived, and open it. Nothing changes stock until tfd_receipt_confirm.', {}, []],
   open_page: ['look', 'Open a page of the app for the admin (e.g. to show a lot, or for something only the screen can do, like photo uploads or new logins).',
     { page: { type: 'string', description: 'e.g. inventory/lots/12, shows/5, dashboard, settings/people' } }, ['page']],
-  receive_lot: ['draft', 'Open the receiving window with the files the admin attached to this chat (count sheet, invoice), plus your note to it. It loads spreadsheets of any size itself and the admin clicks Create draft lot there. Nothing changes stock.',
-    { note: { type: 'string', description: 'what to tell the receiving assistant, e.g. the supplier, or "use the invoice cost per brand" ("" if nothing)' },
-      files: { type: 'array', items: { type: 'string' }, description: 'names of the attached files to use ([] = all files from the admin\'s latest message with files)' } }, ['note', 'files']],
   import_show_file: ['change', 'Import a show\'s sales file that the admin attached (TikTok "To Ship" CSV or Whatnot show report) into that show, like Step 1 on the show page.',
     { show_id: { type: 'integer' }, file: { type: 'string', description: 'the attached file name' } }, ['show_id', 'file']],
 };
@@ -94,7 +109,8 @@ function opResultText(d) {
   return s.length <= OP_RESULT_MAX ? s : s.slice(0, OP_RESULT_MAX) + `… [App] Result cut: ${s.length} characters in all, only the first ${OP_RESULT_MAX} shown. Call again with result_filter to narrow it.`;
 }
 
-const OP = { msgs: [], files: [], cost: 0, busy: false, open: false, notes: [], el: null };
+const OP = { msgs: [], files: [], cost: 0, busy: false, open: false, notes: [], el: null, lot: null };
+const opLotNew = () => ({ rows: [], next: 1, supplier: '', invoice_no: '', date: '', names: [] });
 const opCanUse = () => S.state && S.state.me && OP_ROLES.includes(S.state.me.role);
 
 function opPanel() {
@@ -113,7 +129,7 @@ function opPanel() {
   const q = s => el.querySelector(s);
   q('#opx').onclick = () => opToggle(false);
   q('#opnew').onclick = () => { if (OP.busy) return; if (OP.msgs.length && !confirm('Start a new chat? This conversation will be cleared (nothing it saved is undone).')) return;
-    OP.msgs = []; OP.files = []; OP.cost = 0; OP.notes = []; q('#oplog').innerHTML = '<div class="muted small">New chat.</div>'; q('#ope').textContent = ''; opCost(); };
+    OP.msgs = []; OP.files = []; OP.cost = 0; OP.notes = []; OP.lot = null; q('#oplog').innerHTML = '<div class="muted small">New chat.</div>'; q('#ope').textContent = ''; opCost(); };
   q('#opf').onchange = () => { const f = [...q('#opf').files]; q('#opfiles').textContent = f.length ? '📎 ' + f.map(x => x.name).join(', ') : ''; };
   q('#opsend').onclick = () => opSend();
   q('#opm').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); opSend(); } };
@@ -161,16 +177,10 @@ async function opRun(name, input) {
   if (kind === 'change' && !(await opCard(name, input))) return { text: 'The admin clicked Cancel. Nothing was done. Do not retry unless they ask.' };
   try {
     if (name === 'open_page') { location.hash = '#' + String(input.page || '').replace(/^#/, ''); return { text: 'Opened ' + input.page }; }
-    if (name === 'receive_lot') {
-      const want = (input.files || []).map(String);
-      let files = want.length ? want.map(opFileByName) : (OP.files.filter(f => f.msg === OP.lastFileMsg).map(f => f.file));
-      if (want.length && files.some(f => !f)) return { text: `No attached file named ${want.filter((w, i) => !files[i]).join(', ')}. Attached: ${OP.files.map(f => f.file.name).join(', ') || 'none'}`, err: true };
-      if (!files.length) return { text: 'The admin has not attached any files in this chat. Ask them to attach the count sheet and/or invoice with 📎.', err: true };
-      if (typeof aiReceive !== 'function') return { text: 'The receiving window is not available on this page.', err: true };
-      location.hash = '#inventory/lots'; await new Promise(r => setTimeout(r, 300));
-      aiReceive({}, { files, text: String(input.note || '') });
-      return { text: `Opened the receiving window with ${files.map(f => f.name).join(', ')}. It loads the rows; the admin reviews them there and clicks Create draft lot. You'll get an [App] note when the draft is made.` };
-    }
+    if (name === 'lot_load') return await opLotLoad(input);
+    if (name === 'lot_edit') return opLotEdit(input);
+    if (name === 'lot_rows') return opLotRows(input);
+    if (name === 'lot_create') return await opLotCreate();
     if (name === 'import_show_file') {
       const f = opFileByName(input.file);
       if (!f) return { text: `No attached file named ${input.file}. Attached: ${OP.files.map(x => x.file.name).join(', ') || 'none'}`, err: true };
@@ -187,6 +197,97 @@ async function opRun(name, input) {
     return { text: opResultText(kind === 'look' ? opFilter(d, input.result_filter) : d) };
   } catch (e) { return { text: 'Error: ' + e.message, err: true }; }
 }
+// ---- Receiving in the chat (Dec 25, Kenny: "if i confirm, it should go all the way through"). The page keeps the rows (read by aiSheet,
+// any size) and the AI only sees a summary + the rows that need a look, then changes them by row #. lot_create makes the draft lot.
+const opUsd = c => '$' + c.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const OP_LOT_SHOW = 60;   // problem rows shown to the AI at once
+function opLotNeeds(r) {
+  const miss = ['brand', 'upc', 'model', 'received_qty'].filter(f => r[f] === null || r[f] === '');
+  if (r.unit_cost === null && !r.not_on_invoice) miss.push('unit_cost');
+  return miss;
+}
+function opLotCsv(rows) {
+  const used = AI_FIELDS.filter(f => f !== 'invoiced_qty' && rows.some(r => r[f] !== null && r[f] !== false && r[f] !== ''));
+  const ex = [...new Set(rows.flatMap(r => Object.keys(r._x || {})))];
+  return ['#', ...used, ...ex.map(h => 'file: ' + h)].map(aiCsvCell).join(',') + '\n' + rows.map(r => [r.n, ...used.map(f => r[f]), ...ex.map(h => (r._x || {})[h])].map(aiCsvCell).join(',')).join('\n');
+}
+function opLotStatus() {
+  const L = OP.lot || opLotNew(), units = L.rows.reduce((a, r) => a + (r.received_qty || 0), 0), value = L.rows.reduce((a, r) => a + (r.received_qty || 0) * (r.unit_cost || 0), 0);
+  const need = L.rows.filter(r => opLotNeeds(r).length);
+  return `Lot being built: ${L.rows.length} rows, ${units} units, ${opUsd(value)} at unit cost. Supplier "${L.supplier}", invoice # "${L.invoice_no}", date "${L.date || 'today'}".` +
+    (need.length ? ` ${need.length} row(s) still missing something: ${need.slice(0, 40).map(r => `#${r.n} (${opLotNeeds(r).join(', ')})`).join(', ')}${need.length > 40 ? ' …' : ''}.` : ' Every row has brand, UPC, model, quantity and cost.');
+}
+async function opLotLoad(input) {
+  const want = (input.files || []).map(String);
+  const files = want.length ? want.map(opFileByName) : OP.files.filter(f => f.msg === OP.lastFileMsg).map(f => f.file);
+  if (want.length && files.some(f => !f)) return { text: `No attached file named ${want.filter((w, i) => !files[i]).join(', ')}. Attached: ${OP.files.map(f => f.file.name).join(', ') || 'none'}`, err: true };
+  if (!files.length) return { text: 'The admin has not attached any files in this chat. Ask them to attach the count sheet and/or invoice with 📎.', err: true };
+  OP.lot = OP.lot || opLotNew();
+  const L = OP.lot, out = [], show = [];
+  for (const f of files) {
+    const x = await aiFile(f);
+    if (x.text === undefined) { out.push(`${f.name} is a ${x.media_type === 'application/pdf' ? 'PDF' : 'photo'}: you can see it in the chat. Add its rows with lot_edit add.`); continue; }
+    const sh = aiSheet(x.text, input.columns);
+    if (!sh || !sh.rows.length) { out.push(`${f.name}: I couldn't find lot columns (brand / UPC / model…). Its first lines:\n${x.text.split('\n').slice(0, 6).join('\n')}\nCall lot_load again with columns = {file header: field}, or ask the admin.`); continue; }
+    const first = L.next;
+    sh.rows.forEach(r => { r.n = L.next++; L.rows.push(r); });
+    if (sh.meta.supplier && !L.supplier) L.supplier = sh.meta.supplier;
+    if (sh.meta.invoice_no && !L.invoice_no) L.invoice_no = sh.meta.invoice_no;
+    if (sh.meta.date && !L.date) L.date = sh.meta.date;
+    L.names.push(f.name);
+    const u = sh.rows.reduce((a, r) => a + (r.received_qty || 0), 0), value = sh.rows.reduce((a, r) => a + (r.received_qty || 0) * (r.unit_cost || 0), 0);
+    const totQty = (sh.totals || []).map(t => t.qty).find(v => v != null), sp = sh.split || { done: 0, left: [] };
+    const fixed = (sh.dups || []).filter(p => p.length > 2), same = (sh.dups || []).filter(p => p.length === 2);
+    out.push(`${f.name}: loaded rows #${first}–#${L.next - 1} (${sh.rows.length} rows, ${u} units, ${opUsd(value)}). Columns used: ${sh.cols.join(', ')}.` +
+      (sh.skipped.length ? ` Other columns kept as "file:" (not loaded): ${sh.skipped.join(', ')}.` : '') +
+      (q1note(sh) ? ' ' + q1note(sh) : '') +
+      ((sh.totals || []).length ? ` Totals line left out${totQty != null ? (totQty === u ? ' (its units match)' : `: it says ${totQty} units but the rows have ${u}. Tell the admin.`) : ''}.` : '') +
+      (sp.done ? ` Description split on ${sp.done} rows; ${sp.left.length} didn't fit the pattern (their model still holds the whole description: split them only where it's clear, else ask).` : '') +
+      (fixed.length ? ` Same product with different barcodes kept as separate SKUs (admin's rule, tell him): ${fixed.map(([a, b]) => `#${first + b} now ${sh.rows[b].color_code} (twin of #${first + a})`).join(', ')}.` : '') +
+      (same.length ? ` Exact duplicates (same barcode too), ask the admin, never merge on your own: ${same.map(([a, b]) => `#${first + a} and #${first + b}`).join(', ')}.` : '') +
+      (sh.bad.length ? ` Values I couldn't read (left blank): ${sh.bad.slice(0, 20).join(' | ')}${sh.bad.length > 20 ? ` and ${sh.bad.length - 20} more` : ''}.` : ''));
+    const left = new Set(sp.left);
+    sh.rows.forEach((r, i) => { if (opLotNeeds(r).length || r.note || left.has(r.model) || (sh.dups || []).some(p => p[0] === i || p[1] === i)) show.push(r); });
+  }
+  if (show.length) out.push(`Rows that need a look (${show.length}${show.length > OP_LOT_SHOW ? `, first ${OP_LOT_SHOW} shown; lot_rows shows the rest` : ''}):\n` + opLotCsv(show.slice(0, OP_LOT_SHOW)));
+  out.push(opLotStatus());
+  opBubble('app', `<span class="muted small">${esc(opLotStatus())}</span>`);
+  return { text: out.join('\n\n') };
+}
+function opLotEdit(input) {
+  if (input.start_over || !OP.lot) OP.lot = opLotNew();
+  const L = OP.lot, probs = [], byN = new Map(L.rows.map(r => [r.n, r])); let changed = 0;
+  const put = (r, f, v) => { if (f === 'invoiced_qty') return true; if (!AI_FIELDS.includes(f)) { probs.push(`unknown field ${f}`); return false; } const y = aiVal(f, v); if (y === undefined) { probs.push(`#${r.n}: "${v}" isn't a valid ${f}`); return false; } r[f] = y; return true; };
+  for (const s of input.set || []) {
+    const rs = (s.rows || []).includes(0) ? L.rows : (s.rows || []).map(n => byN.get(Number(n)) || (probs.push(`no row #${n}`), null)).filter(Boolean);
+    rs.forEach(r => { if (put(r, String(s.field), s.value)) changed++; });
+  }
+  for (const a of input.add || []) { const r = aiBlank(); r.n = L.next++; Object.entries(a || {}).forEach(([f, v]) => put(r, f, v)); L.rows.push(r); changed++; }
+  const rm = new Set((input.remove || []).map(Number));
+  if (rm.size) { const before = L.rows.length; L.rows = L.rows.filter(r => !rm.has(r.n)); changed += before - L.rows.length; }
+  for (const k of ['supplier', 'invoice_no', 'date']) if (typeof input[k] === 'string') L[k] = input[k].trim();
+  return { text: `${changed} change(s) made.${probs.length ? ' Not applied: ' + probs.slice(0, 20).join(' | ') + '.' : ''} ${opLotStatus()}`, err: probs.length > 0 && !changed };
+}
+function opLotRows(input) {
+  const L = OP.lot;
+  if (!L || !L.rows.length) return { text: 'No lot is being built in this chat yet (lot_load or lot_edit add first).' };
+  const want = new Set((input.rows || []).map(Number)), t = String(input.result_filter || '').trim().toLowerCase();
+  const rs = L.rows.filter(r => (!want.size || want.has(r.n)) && (!t || JSON.stringify(r).toLowerCase().includes(t)));
+  return { text: opResultText(opLotCsv(rs)) + '\n' + opLotStatus() };
+}
+async function opLotCreate() {
+  const L = OP.lot;
+  if (!L || !L.rows.length) return { text: 'No rows to make a lot from (lot_load or lot_edit add first).', err: true };
+  const lines = aiLines(L.rows), want = { rows: lines.length, units: lines.reduce((a, l) => a + (l.received_qty || 0), 0) };
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(L.date) ? L.date : null;
+  const id = await rpc('tfd_receipt_create', { p_supplier: L.supplier, p_invoice_no: L.invoice_no, p_date: date, p_lines: lines,
+    p_source_file: ('AI operator: ' + (L.names.join(', ') || 'typed in chat')).slice(0, 200) });
+  const d = await rpc('tfd_receipt', { p_id: id });
+  const got = { rows: d.lines.length, units: d.lines.reduce((a, l) => a + (l.received_qty || 0), 0) };
+  OP.lot = null; location.hash = '#inventory/lots/' + id;
+  const ok = got.rows === want.rows && got.units === want.units;
+  return { text: `Draft lot #${id} made and opened: ${got.rows} rows, ${got.units} units${ok ? ' (checked: same as the chat)' : ` — CHECK: the chat had ${want.rows} rows / ${want.units} units. Tell the admin.`}. Next: offer tfd_receipt_confirm (p_id ${id}); if something still blocks it, its error says what (use tfd_receipt with result_filter to look at single rows, not the whole lot).` };
+}
 const OP_SAID = { look: 'Looked up', draft: 'Saved draft:', change: 'Done:' };
 
 async function opFileBlocks(files) {
@@ -197,8 +298,13 @@ async function opFileBlocks(files) {
     if (x.media_type === 'application/pdf') out.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: x.data } });
     else if (x.data) out.push({ type: 'image', source: { type: 'base64', media_type: x.media_type, data: x.data } });
     else {
-      const t = x.text || '';
-      const shown = t.length > OP_TEXT_FILE_MAX ? t.slice(0, OP_TEXT_FILE_MAX) + `\n… [App] cut: the file has ${t.split('\n').length} lines; only the start is shown. For a lot use receive_lot; for a show report use import_show_file (both read the whole file).` : t;
+      const t = x.text || '', sh = t ? aiSheet(t) : null;
+      if (sh && sh.rows.length) {   // a lot spreadsheet: the app reads it itself (lot_load), so the AI only needs its shape, not every row
+        const ls = t.split('\n');
+        out.push({ type: 'text', text: `[App] ${f.name} is a lot spreadsheet the app can read itself: ${sh.rows.length} product rows, columns ${sh.cols.join(', ')}${sh.skipped.length ? ` (+ other columns: ${sh.skipped.join(', ')})` : ''}. Use lot_load to load it. Its first lines:\n${ls.slice(0, 6).join('\n')}` });
+        continue;
+      }
+      const shown = t.length > OP_TEXT_FILE_MAX ? t.slice(0, OP_TEXT_FILE_MAX) + `\n… [App] cut: the file has ${t.split('\n').length} lines; only the start is shown. For a lot use lot_load (add columns if the app didn't know the headers); for a show report use import_show_file (both read the whole file).` : t;
       out.push({ type: 'document', source: { type: 'text', media_type: 'text/plain', data: shown || '(empty file)' }, title: f.name });
     }
   }

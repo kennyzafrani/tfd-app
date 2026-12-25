@@ -344,11 +344,12 @@ function aiSplitDesc(desc, type) {
   if (!model || /^\d+$/.test(color) && color.length < 2) return null;
   return { model, color_code: color, lens_size: lens === '00' ? null : lens, size: `${lens}-${bridge}-${temple}` };
 }
-function aiSheet(text) {
+function aiSheet(text, more) {   // more = {file header: lot field} for headers the app doesn't know (the AI operator tells it)
   const rs = parseCSV(text), key = h => String(h ?? '').replace(/^\uFEFF/, '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const hi = rs.slice(0, 5).findIndex(r => { const f = r.map(h => AI_COLS[key(h)]).filter(Boolean); return f.length >= 2 && f.some(x => ['brand', 'model', 'upc'].includes(x)); });
+  const cmap = { ...AI_COLS, ...Object.fromEntries(Object.entries(more || {}).filter(([, f]) => AI_FIELDS.includes(f) || ['supplier', 'invoice_no', 'date'].includes(f)).map(([h, f]) => [key(h), f])) };
+  const hi = rs.slice(0, 10).findIndex(r => { const f = r.map(h => cmap[key(h)]).filter(Boolean); return f.length >= 2 && f.some(x => ['brand', 'model', 'upc'].includes(x)); });
   if (hi < 0) return null;
-  const head = rs[hi].map(h => String(h ?? '').replace(/^\uFEFF/, '').trim()), map = head.map(h => AI_COLS[key(h)] || null), seen = new Set(), skipped = [], extraIdx = [];
+  const head = rs[hi].map(h => String(h ?? '').replace(/^\uFEFF/, '').trim()), map = head.map(h => cmap[key(h)] || null), seen = new Set(), skipped = [], extraIdx = [];
   map.forEach((f, j) => { if (!f || f === 'name' || seen.has(f)) { if (head[j]) { skipped.push(head[j]); extraIdx.push(j); } map[j] = null; } else seen.add(f); });
   const cols = AI_FIELDS.filter(f => seen.has(f)), meta = {}, rows = [], bad = [], totals = [];
   rs.slice(hi + 1).forEach((r, k) => {
