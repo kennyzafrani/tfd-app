@@ -200,10 +200,7 @@ async function invLots(el) {
       <label class="f" style="margin-top:12px">TFD template CSV (leave empty to type the rows in yourself)<input id="rf" type="file" accept=".csv"></label>
       <p class="muted small">The lot is named Supplier · Invoice # · Date automatically. You can rename it.</p>
       <div class="err" id="re"></div><div class="actions"><button class="btn primary" id="rgo">Create lot</button></div>
-      <div class="panel" style="margin-top:14px"><h3 style="margin-top:0">Or receive with AI</h3>
-        <p class="muted small">Chat with AI: attach your receiver's count sheet and/or the invoice, fix anything in plain words, then make the draft lot. <a href="/TFD-Receiver-Count.xlsx" download id="rtpl">Download the receiver count sheet</a> (Brand, Model / Name, UPC, Received Qty, Unit Cost).</p>
-        <div class="actions"><button class="btn primary" id="rai">Receive with AI</button></div></div>`);
-    m.querySelector('#rai').onclick = () => { const typed = { supplier: m.querySelector('#rs').value.trim(), invoice_no: m.querySelector('#ri').value.trim(), date: m.querySelector('#rd').value }; m.remove(); aiReceive(typed); };
+      <p class="muted small" style="margin-top:14px">To receive with AI, open <b>✦ AI operator</b> (bottom of the left menu), attach the count sheet and/or the invoice (spreadsheet, PDF or photos) and say "receive this". <a href="/TFD-Receiver-Count.xlsx" download id="rtpl">Download the receiver count sheet</a> (Brand, Model / Name, UPC, Received Qty, Unit Cost).</p>`);
     m.querySelector('#rgo').onclick = async () => {
       try {
         let lines = [], meta = {}, fname = null;
@@ -218,9 +215,9 @@ async function invLots(el) {
   draw();
 }
 
-// ---------------------------------------------------------------- Receiving chat (Supabase Edge Function ai-lot-reader)
-// Talk to AI while receiving: attach the receiver's count sheet / invoice, correct it in plain words, then
-// "Create draft lot". The server stores nothing; this page keeps the conversation and sends it each turn.
+// ---------------------------------------------------------------- Reading lot files for the AI operator (operator.js lot_load)
+// Files the admin attaches → text / base64 for the AI, and lot spreadsheets read by the page itself (aiSheet). Dec 25: receiving
+// happens in the AI operator chat; the old "Receive with AI" window (Edge Function ai-lot-reader) was removed.
 const AI_IMG_MAX = 2000;   // longest side in px; smaller photos read just as well, cost less and upload faster
 const b64 = buf => { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
 // minimal .xlsx reader (zip + XML, no library): first sheet → CSV text. Text cells keep leading zeros.
@@ -297,12 +294,9 @@ async function aiCall(fn, payload) {
   if (!r.ok) throw new Error(d.error || d.message || 'The AI failed (' + r.status + ')');
   return d;
 }
-// ---- Receive with AI (big lots, Dec 24): the app keeps the rows and reads the TFD count sheet itself (any size, nothing for the
-// AI to retype). The AI answers with CHANGES only (set / add / remove by row #), in parts when there are many ("more" → the page
-// sends "continue" by itself), and the page applies them. Every row value from the AI is text ("" = blank).
+// Lot rows as the page keeps them (any size, nothing for the AI to retype). Every value from the AI is text ("" = blank).
 const AI_FIELDS = ['brand', 'upc', 'model', 'color_code', 'color_name', 'lens_size', 'invoiced_qty', 'received_qty', 'unit_cost', 'retail', 'bin', 'specs',
   'category', 'subcategory', 'weight_oz', 'image_url', 'not_on_invoice', 'note'];
-const AI_AUTO_MAX = 60;   // most automatic "continue" parts in a row
 // text → the row's value: null = blank, undefined = not a valid value (never guessed)
 function aiVal(f, v) {
   const t = v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim();
@@ -398,175 +392,6 @@ function aiLines(rows) {
     bin_code: r.bin ? String(r.bin).toUpperCase() : null, specs: r.specs, not_on_invoice: !!r.not_on_invoice,
     category: r.category, subcategory: r.subcategory, weight_oz: r.weight_oz, image_url: r.image_url }));
 }
-// Kenny's fixed receiving rules (Dec 25), sent with the first message of every receiving chat
-const AI_FIXED_RULES = '[App] Fixed rules from the admin: (1) What the admin attaches is what goes into the system. When a document gives only ONE quantity per item, it is both invoiced_qty and received_qty (set both). (2) Supplier and invoice # are optional; leave them blank if unknown, never ask twice; they can be edited on the lot later.';
-const aiRulesText = rules => 'My standing receiving rules. Follow them in this whole chat unless I say otherwise here. ' +
-  'If a rule clashes with your own receiving rules or with the documents, ask me instead of guessing.\n' +
-  rules.map((r, i) => `${i + 1}. ${r}`).join('\n') + '\n\n';
-const AI_SHOW = 300;   // rows drawn in the chat table (all rows still go to the draft)
-function aiReceive(typed, preset) {   // preset {files, text}: opened by the AI operator with its attached files
-  const st = { turns: [], rows: [], next: 1, qs: [], cost: 0, names: [], busy: false, rules: [], sheet: { rows: 0, units: 0 }, probs: [] };
-  const m = modal(`<h2>Receive with AI</h2>
-    <p class="muted small">Attach your receiver's count sheet and/or the invoice, then talk to it like a person: "row 3 is 42 dollars", "the Gucci is a 55 not a 52". When the rows look right, click Create draft lot. Nothing changes stock until you confirm the count on the lot.</p>
-    <div class="grid">
-      <label class="f">Supplier${comboInput('as', 'supplier', typed.supplier || '')}</label>
-      <label class="f">Invoice #<input id="ai_i" class="inp" value="${esc(typed.invoice_no || '')}"></label>
-      <label class="f">Date received<input id="ai_d" class="inp" type="date" value="${esc(typed.date || '')}"></label></div>
-    <p class="muted small" id="airules"></p>
-    <div id="aichat" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin:12px 0;max-height:38vh;min-height:80px;overflow-y:auto"><div class="muted small">No messages yet.</div></div>
-    <label class="f">Attach files (PDF, photos, Excel or CSV)<input id="aif" type="file" multiple accept=".pdf,.csv,.txt,.xlsx,image/*"></label>
-    <div class="row" style="align-items:flex-end;gap:8px"><textarea id="aim" class="inp" rows="2" style="flex:1" placeholder="Type a message, e.g. Here's today's count from the receiver"></textarea>
-      <button class="btn primary" id="aisend">Send</button></div>
-    <div class="err" id="aie"></div>
-    <div id="aiq"></div>
-    <p class="small" id="aisum"></p>
-    <div style="overflow-x:auto;max-height:40vh"><table id="aitbl"></table></div>
-    <p class="muted small" id="aicost"></p>
-    <div class="actions"><button class="btn primary" id="aigo" disabled>Create draft lot</button></div>`);
-  m.querySelector('.modal').style.maxWidth = '1200px';
-  // a click outside doesn't close it (that would lose the chat); Close asks first once there's a conversation
-  m.onclick = e => { if (e.target.dataset && e.target.dataset.close !== undefined && (!st.turns.length || confirm('Close this receiving chat? The conversation and rows will be lost (nothing was saved).'))) m.remove(); };
-  const q = s => m.querySelector(s);
-  const bubble = (who, html) => { const log = q('#aichat'); if (!log.dataset.used) log.innerHTML = ''; log.dataset.used = 1;
-    log.insertAdjacentHTML('beforeend', `<div data-who="${who}" style="margin:6px 0;${who === 'you' ? 'text-align:right' : ''}"><div style="display:inline-block;max-width:85%;text-align:left;padding:8px 12px;border-radius:10px;white-space:pre-wrap;background:${who === 'you' ? 'var(--warn-bg)' : who === 'app' ? 'transparent' : 'var(--head)'}${who === 'app' ? ';color:var(--muted);font-size:12px;padding:2px 12px' : ''}">${html}</div></div>`);
-    log.scrollTop = log.scrollHeight; };
-  const v = x => x === null || x === undefined || x === '' ? '<span class="muted">—</span>' : esc(String(x));
-  const usd = x => x === null || x === undefined ? '<span class="muted">—</span>' : '$' + Number(x).toFixed(2);
-  const units = () => st.rows.reduce((a, r) => a + (Number(r.received_qty) || 0), 0);
-  const status = () => {
-    const ns = st.rows.map(r => r.n), noCost = st.rows.filter(r => r.unit_cost == null).length;
-    return `[App] The lot now has ${st.rows.length} rows${ns.length ? ` (#${Math.min(...ns)}–#${Math.max(...ns)}${ns.length < Math.max(...ns) - Math.min(...ns) + 1 ? ', some numbers removed' : ''})` : ''}, ${units()} units received, ${noCost} without a unit cost. New rows you add get #${st.next} onward.`;
-  };
-  const draw = () => {
-    const rows = st.rows, sum = k => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
-    const flagged = r => r.note || r.not_on_invoice;
-    q('#aiq').innerHTML = st.qs.length ? `<div class="note warn"><b>${st.qs.length} thing${st.qs.length === 1 ? '' : 's'} to check</b><ul style="margin:6px 0 0 18px;padding:0">${st.qs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
-    q('#aisum').innerHTML = rows.length || st.sheet.rows ? `<b>${rows.length} rows, ${sum('received_qty')} units received</b>${st.sheet.rows ? ` · count sheet${st.names.length > 1 ? 's' : ''}: ${st.sheet.rows} rows, ${st.sheet.units} units${rows.length !== st.sheet.rows || sum('received_qty') !== st.sheet.units ? ' <b style="color:var(--warn)">(different: check what changed)</b>' : ''}` : ''}` : '';
-    const shown = rows.slice(0, AI_SHOW);
-    q('#aitbl').innerHTML = rows.length ? `<tr><th>#</th><th>Brand</th><th>Model #</th><th>Color</th><th>Size</th><th>UPC</th><th>Received</th><th>Unit cost</th><th>Retail</th><th>Bin</th><th>Category</th><th>Flag</th></tr>
-      ${shown.map(r => `<tr data-air="${r.n}"${flagged(r) ? ' style="background:var(--warn-bg)"' : ''}><td>${r.n}</td><td>${v(r.brand)}</td><td>${v(r.model)}</td>
-        <td>${v([r.color_code, r.color_name].filter(Boolean).join(' '))}</td><td>${v(r.lens_size)}</td><td class="mono">${v(r.upc)}</td><td>${v(r.received_qty)}</td>
-        <td class="mono">${r.not_on_invoice && r.unit_cost == null ? 'pending' : usd(r.unit_cost)}</td><td class="mono">${usd(r.retail)}</td><td>${v(r.bin)}</td>
-        <td class="small">${v([r.category, r.subcategory].filter(Boolean).join(' / '))}${r.weight_oz != null ? ' · ' + esc(String(r.weight_oz)) + ' oz' : ''}</td>
-        <td class="small">${r.not_on_invoice ? '<b>Not on invoice</b> ' : ''}${esc(r.note || '')}</td></tr>`).join('')}
-      ${rows.length > AI_SHOW ? `<tr><td></td><td colspan="11" class="muted">+ ${rows.length - AI_SHOW} more rows not shown here. All of them go to the draft lot.</td></tr>` : ''}
-      <tr><td></td><td colspan="5"><b>${rows.length} rows</b></td><td><b>${sum('received_qty')}</b></td><td colspan="5"></td></tr>` : '';
-    q('#aicost').textContent = st.turns.length ? `AI cost for this chat so far: about $${st.cost.toFixed(2)}. Blank cells get your Lot defaults (Settings → Inventory) when the draft is made.` : '';
-    q('#aigo').disabled = !rows.length || st.busy;
-  };
-  // apply the AI's changes: set first, then add, then remove. Anything that doesn't fit is reported, never guessed.
-  const apply = d => {
-    const probs = [], byN = new Map(st.rows.map(r => [r.n, r]));
-    for (const ch of Array.isArray(d.set) ? d.set : []) {
-      const rows = Array.isArray(ch.rows) ? ch.rows : [];
-      if (!AI_FIELDS.includes(ch.field)) { probs.push(`unknown field "${ch.field}"`); continue; }
-      const val = aiVal(ch.field, ch.value);
-      if (val === undefined) { probs.push(`${ch.field} "${ch.value}" isn't a valid ${ch.field.endsWith('qty') ? 'whole number' : 'number'} (rows ${rows.slice(0, 10).join(', ')})`); continue; }
-      if (rows.includes(0)) { st.rows.forEach(r => { r[ch.field] = val; }); continue; }   // rows [0] = every row
-      for (const n of rows) { const r = byN.get(n); if (r) r[ch.field] = val; else probs.push(`row #${n} doesn't exist`); }
-    }
-    for (const a of Array.isArray(d.add) ? d.add : []) {
-      const r = aiBlank();
-      for (const f of AI_FIELDS) { const val = aiVal(f, a[f]); if (val === undefined) probs.push(`new row: ${f} "${a[f]}" isn't valid, left blank`); else r[f] = val; }
-      r.n = st.next++; st.rows.push(r);
-    }
-    const rm = new Set(Array.isArray(d.remove) ? d.remove : []);
-    if (rm.size) { for (const n of rm) if (!byN.has(n)) probs.push(`row #${n} to remove doesn't exist`); st.rows = st.rows.filter(r => !rm.has(r.n)); }
-    return probs;
-  };
-  const rulesP = rpc('tfd_settings').then(r => { if (st.turns.length) return; st.rules = (r.settings.ai_receiving?.rules || []).filter(Boolean);
-    q('#airules').textContent = st.rules.length ? `Following your ${st.rules.length} AI receiving rule${st.rules.length === 1 ? '' : 's'} (Settings → Inventory).` : ''; }).catch(() => {});
-  const send = async (auto = 0, given = null) => {
-    if (st.busy) return;
-    const typedText = auto ? '' : q('#aim').value.trim(), picked = auto ? [] : given || [...q('#aif').files];
-    q('#aie').textContent = '';
-    if (!auto && !typedText && !picked.length) { q('#aie').textContent = "Attach the receiver's count or the invoice, or type a message."; return; }
-    st.busy = true; q('#aisend').disabled = true; q('#aisend').textContent = auto ? `Working… part ${auto + 1}` : 'Thinking…'; draw();
-    const before = { rows: st.rows.map(r => ({ ...r })), next: st.next, sheet: { ...st.sheet } };
-    let turn, appNotes = [], bubbles = 0;
-    try {
-      if (!st.turns.length) await rulesP;
-      const files = [];
-      for (const f of picked) {
-        const x = await aiFile(f), sh = x.text !== undefined ? aiSheet(x.text) : null;
-        if (sh && sh.rows.length) {
-          const first = st.next;
-          sh.rows.forEach(r => { r.n = st.next++; st.rows.push(r); });
-          const u = sh.rows.reduce((a, r) => a + (r.received_qty || 0), 0);
-          st.sheet.rows += sh.rows.length; st.sheet.units += u;
-          if (sh.meta.supplier && !q('#as').value.trim()) q('#as').value = sh.meta.supplier;
-          if (sh.meta.invoice_no && !q('#ai_i').value.trim()) q('#ai_i').value = sh.meta.invoice_no;
-          // the AI gets the app's numbered copy (the rows exactly as loaded) plus the file's other columns as-is, not the original file
-          const ex = sh.extra || [];
-          x.text = ['#', ...sh.cols, ...ex.map(h => 'file: ' + h)].map(aiCsvCell).join(',') + '\n' + sh.rows.map(r => [r.n, ...sh.cols.map(f => r[f]), ...ex.map(h => (r._x || {})[h])].map(aiCsvCell).join(',')).join('\n');
-          x.name = f.name + ' (rows as the app loaded them)';
-          const usd = c => '$' + c.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-          const value = sh.rows.reduce((a, r) => a + (r.received_qty || 0) * (r.unit_cost || 0), 0);
-          const tot = (sh.totals || []).map(t => `line ${t.line} (${t.raw})`).join('; ');
-          const totQty = (sh.totals || []).map(t => t.qty).find(v => v != null);
-          const sp = sh.split || { done: 0, left: [] }, fixed = (sh.dups || []).filter(p => p.length > 2).map(([a, b]) => `#${first + b} (twin of #${first + a}, now ${sh.rows[b].color_code})`), same = (sh.dups || []).filter(p => p.length === 2).map(([a, b]) => `#${first + a} and #${first + b}`), dups = [...fixed, ...same];
-          appNotes.push(`[App] I loaded ${f.name} myself, exactly as it is: it is now rows #${first}–#${st.next - 1} (${sh.rows.length} rows, ${u} units, ${usd(value)} at unit cost), shown in the attached copy with their # numbers. Don't add these rows again; change them only as the admin asks, with set by row #.` +
-            (q1note(sh) ? ' ' + q1note(sh) : '') +
-            (ex.length ? ` Columns marked "file:" are the file's other columns, as they are on the file (not loaded into lot fields).` : '') +
-            (tot ? ` I left out the totals line at the bottom: ${tot}.${totQty != null ? (totQty === u ? ' Its unit total matches the rows.' : ` Its unit total ${totQty} does NOT match the rows (${u}): tell the admin.`) : ''}` : '') +
-            (sp.done ? ` I split the description into model, color code and lens size on ${sp.done} rows that fit "[brand code] [type] model color lens bridge temple" exactly (lens 00 left blank). ${sp.left.length ? `${sp.left.length} rows didn't fit; their model still holds the whole description: split them only where it's clear, else ask.` : 'Every row fit.'}` : '') +
-            (fixed.length ? ` Same brand, model, color and size but different barcodes (kept as separate SKUs, the admin's rule): I added the last 4 barcode digits to the second one's color code on ${fixed.join(', ')}. Tell the admin.` : '') +
-            (same.length ? ` These rows look like the very same product twice (same barcode too): ${same.join(', ')}. Ask the admin what to do; never merge or change them on your own.` : '') +
-            (sh.bad.length ? ` Values I couldn't read (left blank, flagged on the row): ${sh.bad.slice(0, 30).join(' | ')}${sh.bad.length > 30 ? ` and ${sh.bad.length - 30} more` : ''}.` : ''));
-          bubble('app', esc(`Loaded ${f.name}: ${sh.rows.length} rows, ${u} units, ${usd(value)}${tot ? `. Totals line left out${totQty != null ? (totQty === u ? ' (units match)' : ` (says ${totQty} units: different!)`) : ''}` : ''}${sp.done ? `. Description split on ${sp.done} rows${sp.left.length ? `, ${sp.left.length} left for the AI` : ''}` : ''}${fixed.length ? `. ${fixed.length} same-product pair(s) with different barcodes kept apart (color code + last 4 barcode digits)` : ''}${same.length ? `. ${same.length} exact duplicate(s) to check` : ''}${sh.bad.length ? `. ${sh.bad.length} value(s) to check` : ''}.`)); bubbles++;
-        }
-        files.push(x);
-      }
-      if (st.probs.length) appNotes.push(`[App] I couldn't apply part of your last answer: ${st.probs.slice(0, 20).join(' | ')}${st.probs.length > 20 ? ` and ${st.probs.length - 20} more` : ''}.`);
-      if (auto) appNotes.push('[App] Continue with the next part of the changes.');
-      if (!st.turns.length) appNotes.push(AI_FIXED_RULES);
-      appNotes.push(status());
-      const body = (!st.turns.length && st.rules.length ? aiRulesText(st.rules) : '') + typedText;
-      turn = { role: 'user', text: (body ? body + '\n\n' : '') + appNotes.join('\n'), files };
-      if (!auto) { bubble('you', esc(typedText) + (picked.length ? `<div class="muted small">📎 ${esc(picked.map(f => f.name).join(', '))}</div>` : '')); bubbles++; }
-      st.turns.push(turn);
-      const d = await aiCall('ai-lot-reader', { turns: st.turns });
-      st.turns.push({ role: 'assistant', content: d.assistant_content });
-      if (Array.isArray(d.rows) && !Array.isArray(d.set)) { st.rows = d.rows.map(r => { const o = aiBlank(); AI_FIELDS.forEach(f => { const x = aiVal(f, r[f]); if (x !== undefined) o[f] = x; }); o.n = st.next++; return o; }); st.probs = []; }   // older server function (whole list)
-      else st.probs = apply(d);
-      st.qs = Array.isArray(d.questions) ? d.questions : [];
-      st.cost += d.usage ? Number(d.usage.cost_usd) || 0 : 0; st.names.push(...picked.map(f => f.name));
-      if (!q('#as').value.trim() && String(d.supplier || '').trim()) q('#as').value = String(d.supplier).trim();
-      if (!q('#ai_i').value.trim() && String(d.invoice_no || '').trim()) q('#ai_i').value = String(d.invoice_no).trim();
-      bubble('ai', esc(d.reply || 'Done.'));
-      if (st.probs.length) q('#aie').textContent = `Some changes couldn't be applied (the AI is told next time): ${st.probs.slice(0, 5).join('; ')}${st.probs.length > 5 ? '…' : ''}`;
-      if (!auto) { q('#aim').value = ''; q('#aif').value = ''; }
-      st.busy = false;
-      if (d.more === true) { if (auto + 1 < AI_AUTO_MAX) return send(auto + 1); q('#aie').textContent = 'The AI still has more to do. Type "continue" to keep going.'; }
-    } catch (e) {
-      // nothing from this message is kept: rows and turns go back to how they were
-      if (turn && st.turns[st.turns.length - 1] === turn) st.turns.pop();
-      st.rows = before.rows; st.next = before.next; st.sheet = before.sheet;
-      for (let i = 0; i < bubbles; i++) { const last = q('#aichat').lastElementChild; if (last && last.dataset.who !== 'ai') last.remove(); }
-      q('#aie').textContent = e.message + (auto ? ' (stopped while working through the changes: type "continue" to pick up from here)' : '');
-    } finally { st.busy = false; q('#aisend').disabled = false; q('#aisend').textContent = 'Send'; draw(); }
-  };
-  q('#aisend').onclick = () => send(0);
-  if (preset && ((preset.files && preset.files.length) || preset.text)) { q('#aim').value = preset.text || ''; send(0, preset.files || []); }
-  q('#aim').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(0); } };
-  q('#aigo').onclick = async () => {
-    try {
-      const lines = aiLines(st.rows), want = { rows: lines.length, units: lines.reduce((a, l) => a + (l.received_qty || 0), 0) };
-      const id = await rpc('tfd_receipt_create', { p_supplier: q('#as').value.trim(), p_invoice_no: q('#ai_i').value.trim(), p_date: q('#ai_d').value || null,
-        p_lines: lines, p_source_file: ('AI receiving chat: ' + (st.names.join(', ') || 'typed in')).slice(0, 200) });
-      // check nothing was dropped on the way: rows and units on the draft vs the chat
-      const got = await rpc('tfd_receipt', { p_id: id }).then(x => ({ rows: x.lines.length, units: x.lines.reduce((a, l) => a + (l.received_qty || 0), 0) })).catch(() => null);
-      const open = st.qs.length;
-      m.remove(); location.hash = '#inventory/lots/' + id;
-      document.dispatchEvent(new CustomEvent('tfd:lot-draft', { detail: { id, rows: got ? got.rows : want.rows, units: got ? got.units : want.units } }));
-      if (got && (got.rows !== want.rows || got.units !== want.units)) setTimeout(() => toast(`Check this lot: the chat had ${want.rows} rows / ${want.units} units but the draft has ${got.rows} rows / ${got.units} units.`, true), 400);
-      else if (open) setTimeout(() => toast(`Draft lot made: ${want.rows} rows, ${want.units} units. ${open} thing${open === 1 ? ' was' : 's were'} still open in the chat: check ${open === 1 ? 'it' : 'them'} on the lot.`), 400);
-      else setTimeout(() => toast(`Draft lot made: ${want.rows} rows, ${want.units} units (checked).`), 400);
-    } catch (e) { q('#aie').textContent = e.message; }
-  };
-  draw();
-}
-
 // [key, header, type, required-key, width]
 const LOT_COLS = [
   ['brand', 'Brand', 'combo', 'brand', 130], ['upc', 'UPC', 'text', 'upc', 140], ['model', 'Model #', 'combo', 'model', 120], ['received_qty', 'Received', 'int', 'received_qty', 80],

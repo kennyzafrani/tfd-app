@@ -34,7 +34,8 @@ back, returns never change commission or pay. Shipping/packaging are not part of
 - Receiving a lot happens right here in the chat, start to finish:
   1. Spreadsheet (count sheet, vendor invoice CSV/Excel, any size): lot_load. The app reads every row itself and tells you what it couldn't settle;
      you only see those rows (lot_rows shows any others). If it can't find the columns, look at the file's first lines and call lot_load again with
-     columns = {file header: field}. PDF or photo invoice: read it yourself and add the rows with lot_edit add.
+     columns = {file header: field}. PDF or photo invoice: read it yourself and add the rows with lot_edit add (at most about 80 rows per call;
+     for more, keep calling lot_edit add with the next rows, then check the row and unit count against the invoice's totals).
   2. Fix what's clear with lot_edit (set by row #); ask the admin about anything unclear (one short list of questions, not one at a time).
   3. When the rows are right (or the admin says go), lot_create makes the draft lot. Then offer tfd_receipt_confirm right away (its Confirm card
      is the admin's OK to put the units into stock); if it is refused, the error says what's missing: fix it and offer again.
@@ -129,7 +130,7 @@ function opPanel() {
   const q = s => el.querySelector(s);
   q('#opx').onclick = () => opToggle(false);
   q('#opnew').onclick = () => { if (OP.busy) return; if (OP.msgs.length && !confirm('Start a new chat? This conversation will be cleared (nothing it saved is undone).')) return;
-    OP.msgs = []; OP.files = []; OP.cost = 0; OP.notes = []; OP.lot = null; q('#oplog').innerHTML = '<div class="muted small">New chat.</div>'; q('#ope').textContent = ''; opCost(); };
+    OP.msgs = []; OP.files = []; OP.cost = 0; OP.notes = []; OP.lot = null; OP.rules = null; q('#oplog').innerHTML = '<div class="muted small">New chat.</div>'; q('#ope').textContent = ''; opCost(); };
   q('#opf').onchange = () => { const f = [...q('#opf').files]; q('#opfiles').textContent = f.length ? '📎 ' + f.map(x => x.name).join(', ') : ''; };
   q('#opsend').onclick = () => opSend();
   q('#opm').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); opSend(); } };
@@ -310,8 +311,16 @@ async function opFileBlocks(files) {
   }
   return out;
 }
+// the admin's standing rules (Settings → Inventory → AI operator rules), read once per chat so the cached start stays the same
+async function opRules() {
+  if (OP.rules) return OP.rules;
+  const r = await rpc('tfd_settings').catch(() => null);
+  const rules = ((r && r.settings.ai_receiving?.rules) || []).filter(Boolean);
+  OP.rules = rules.length ? `\n\n# The admin's standing rules (Settings → Inventory → AI operator rules)\nFollow them in every task unless the admin says otherwise in this chat. If a rule clashes with the documents or another rule, ask instead of guessing.\n` + rules.map((x, i) => `${i + 1}. ${x}`).join('\n') : ' ';
+  return OP.rules;
+}
 async function opAsk() {
-  const d = await aiCall('ai-operator', { messages: OP.msgs, tools: opToolDefs(), guide: OP_GUIDE });
+  const d = await aiCall('ai-operator', { messages: OP.msgs, tools: opToolDefs(), guide: OP_GUIDE + (await opRules()).trimEnd() });
   OP.cost += d.usage ? Number(d.usage.cost_usd) || 0 : 0; opCost();
   return d;
 }
@@ -359,4 +368,4 @@ async function opSend() {
 }
 // redraw the current page only when no window is open on top of it (it would lose what's typed there)
 const stillOnAny = () => !document.querySelector('.modal-bg');
-document.addEventListener('tfd:lot-draft', e => { OP.notes.push(`[App] The receiving window made draft lot #${e.detail.id}: ${e.detail.rows} rows, ${e.detail.units} units.`); });
+
