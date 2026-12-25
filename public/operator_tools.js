@@ -37,7 +37,6 @@ const OP_TOOLS = {
   tfd_bin_detail: ['look', 'What is in one bin.'],
   tfd_bin_create: ['draft', 'Create a new empty bin.'],
   tfd_bin_verify: ['change', 'Record a bin count (counted units per SKU) and fix differences. Run with p_confirm false first to see the differences, tell the admin, then true.', { p_counts: '{sku: counted units}' }],
-  tfd_alert_dismiss: ['draft', 'Dismiss an out of stock alert for a SKU.', { p_kind: 'out' }],
   tfd_inventory_value: ['look', 'Inventory value at cost (FIFO), units, by brand.'],
   tfd_lists: ['look', 'Saved inventory lists (used to pick what a show sells).'],
   tfd_list_save: ['change', 'Create or edit an inventory list (p_id null = new).', { p_kind: 'manual or rule', p_rule: 'rule filter object (same shape as existing rule lists)', p_pct: 'percent of each SKU, or null', p_skus: 'SKUs for a manual list' }],
@@ -149,6 +148,6 @@ const OP_TOOLS = {
   tfd_return_undo: ['change', 'Undo a return.'],
 };
 // functions the website no longer calls (kept in the database for old data / old screens); the operator doesn't use them
-const OP_SKIP = ['tfd_bc_add', 'tfd_bc_cancel', 'tfd_bc_open', 'tfd_bc_pick', 'tfd_bc_remove', 'tfd_can_pack', 'tfd_is_admin', 'tfd_ledger', 'tfd_ledger_save',
+const OP_SKIP = ['tfd_alert_dismiss', 'tfd_bc_add', 'tfd_bc_cancel', 'tfd_bc_open', 'tfd_bc_pick', 'tfd_bc_remove', 'tfd_can_pack', 'tfd_is_admin', 'tfd_ledger', 'tfd_ledger_save',
   'tfd_lot_photo_add', 'tfd_receipt_discard', 'tfd_set_on_stage', 'tfd_show_cancel', 'tfd_show_on_air', 'tfd_show_pause', 'tfd_show_shifts_save', 'tfd_show_start'];
 if (typeof module !== 'undefined') module.exports = { OP_TOOLS, OP_SKIP };
