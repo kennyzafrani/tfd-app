@@ -16,4 +16,9 @@ select pg_temp.ok(clock_timestamp() - :'t1'::timestamptz < interval '8 seconds',
 reset role;
 select pg_temp.ok((select count(*) = 1200 and sum(qty) = (select sum(1 + g % 5) from generate_series(1, 1200) g) from stock_moves where receipt_id = :lot and kind = 'receipt'), 'every row and unit in stock');
 select pg_temp.ok((select count(*) from pg_indexes where indexname in ('receipt_lines_receipt','receipt_lines_full_ident','products_sku_int')) = 3, 'indexes there');
+-- Postgres 17 rebuilds indexes with a locked search_path: the index functions must still resolve
+set search_path = pg_catalog, pg_temp;
+reindex index public.receipt_lines_full_ident; reindex index public.receipt_lines_ident; reindex index public.products_brand_model; reindex index public.products_sku_int;
+reset search_path;
+select pg_temp.ok(tfd_full_ident('Ray-Ban', 'RB2140', '901', '50') = 'ray-ban|rb2140|901|50' and tfd_full_ident('A', '', 'c', 'd') is null, 'ident unchanged');
 select 'ALL 0036 CHECKS PASSED';
