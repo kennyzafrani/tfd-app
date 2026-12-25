@@ -314,14 +314,40 @@ const aiBlank = () => Object.fromEntries(AI_FIELDS.map(f => [f, f === 'not_on_in
 // A spreadsheet the app can read itself, exactly as it is: the TFD receiver count sheet (Brand, Model / Name, UPC, Received Qty,
 // Unit Cost), the lot template, or any CSV / Excel whose header names lot columns. Null if it has no such header (the AI reads it).
 const AI_COLS = { ...Object.fromEntries(Object.entries(COL_KEYS).map(([k, f]) => [k, f === 'bin_code' ? 'bin' : f])),
-  'model / name': 'model', 'model/name': 'model', 'model name': 'model', 'received': 'received_qty', 'received count': 'received_qty', 'cost': 'unit_cost', 'msrp': 'retail', 'retail': 'retail' };
+  'model / name': 'model', 'model/name': 'model', 'model name': 'model', 'received': 'received_qty', 'received count': 'received_qty', 'cost': 'unit_cost', 'msrp': 'retail', 'retail': 'retail',
+  // supplier invoice headers (Dec 25, first real order): Barcode, Nome brand, DESCRIPTION, QUANTITY, PRICE
+  'barcode': 'upc', 'ean': 'upc', 'upc code': 'upc', 'nome brand': 'brand', 'brand name': 'brand', 'description': 'model', 'item description': 'model',
+  'qty': 'invoiced_qty', 'price': 'unit_cost', 'unit price': 'unit_cost',
+  // other common invoice / packing-list headers (any vendor); a file whose headers aren't known at all goes to the AI to read
+  'gtin': 'upc', 'upc/ean': 'upc', 'ean/upc': 'upc', 'barcode number': 'upc', 'manufacturer': 'brand', 'designer': 'brand', 'marca': 'brand',
+  'style': 'model', 'style #': 'model', 'style no': 'model', 'model no': 'model', 'model number': 'model', 'item name': 'model', 'descrizione': 'model',
+  'color': 'color_code', 'colour': 'color_code', 'color #': 'color_code', 'colour code': 'color_code', 'color description': 'color_name', 'colour name': 'color_name',
+  'size': 'lens_size', 'eye size': 'lens_size', 'lens': 'lens_size', 'qty shipped': 'invoiced_qty', 'shipped': 'invoiced_qty', 'units': 'invoiced_qty', 'pcs': 'invoiced_qty', 'quantita': 'invoiced_qty',
+  'qty received': 'received_qty', 'counted': 'received_qty', 'net price': 'unit_cost', 'wholesale': 'unit_cost', 'wholesale price': 'unit_cost', 'unit cost $': 'unit_cost', 'prezzo': 'unit_cost',
+  'srp': 'retail', 'retail price $': 'retail' };
+// Eyewear invoice descriptions like "CAH FRAME CH 0018 FWM 49 19 145" = [brand code] [type] model color lens bridge temple.
+// Split ONLY when a row fits that exactly (last three are 2-, 1-2- and 3-digit numbers); lens "00" = not given. Anything else stays for the AI.
+const AI_TYPE_WORDS = ['FRAME', 'FRAMES', 'SUN', 'SUNGLASS', 'SUNGLASSES', 'OPTICAL', 'OPT', 'RX'];
+function aiSplitDesc(desc, type) {
+  const t = String(desc || '').trim().split(/\s+/), n = t.length;
+  if (n < 5) return null;
+  const [color, lens, bridge, temple] = t.slice(n - 4);
+  if (!/^\d{2}$/.test(lens) || !/^\d{1,2}$/.test(bridge) || !/^\d{3}$/.test(temple)) return null;
+  const tw = String(type || '').trim().toUpperCase().split(/\s+/).filter(Boolean);
+  const typeAt = i => tw.length && tw.every((w, k) => (t[i + k] || '').toUpperCase() === w) ? tw.length : AI_TYPE_WORDS.includes((t[i] || '').toUpperCase()) ? 1 : 0;
+  let i = 0, k;
+  if (/^[A-Z]{2,4}$/.test(t[0]) && (k = typeAt(1))) i = 1 + k; else if ((k = typeAt(0))) i = k;
+  const model = t.slice(i, n - 4).join(' ');
+  if (!model || /^\d+$/.test(color) && color.length < 2) return null;
+  return { model, color_code: color, lens_size: lens === '00' ? null : lens, size: `${lens}-${bridge}-${temple}` };
+}
 function aiSheet(text) {
-  const rs = parseCSV(text), key = h => String(h ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const rs = parseCSV(text), key = h => String(h ?? '').replace(/^\uFEFF/, '').trim().toLowerCase().replace(/\s+/g, ' ');
   const hi = rs.slice(0, 5).findIndex(r => { const f = r.map(h => AI_COLS[key(h)]).filter(Boolean); return f.length >= 2 && f.some(x => ['brand', 'model', 'upc'].includes(x)); });
   if (hi < 0) return null;
-  const head = rs[hi], map = head.map(h => AI_COLS[key(h)] || null), seen = new Set(), skipped = [];
-  map.forEach((f, j) => { if (!f || f === 'name' || seen.has(f)) { if (String(head[j]).trim()) skipped.push(String(head[j]).trim()); map[j] = null; } else seen.add(f); });
-  const cols = AI_FIELDS.filter(f => seen.has(f)), meta = {}, rows = [], bad = [];
+  const head = rs[hi].map(h => String(h ?? '').replace(/^\uFEFF/, '').trim()), map = head.map(h => AI_COLS[key(h)] || null), seen = new Set(), skipped = [], extraIdx = [];
+  map.forEach((f, j) => { if (!f || f === 'name' || seen.has(f)) { if (head[j]) { skipped.push(head[j]); extraIdx.push(j); } map[j] = null; } else seen.add(f); });
+  const cols = AI_FIELDS.filter(f => seen.has(f)), meta = {}, rows = [], bad = [], totals = [];
   rs.slice(hi + 1).forEach((r, k) => {
     const line = hi + 2 + k, o = aiBlank(), notes = [];
     map.forEach((f, j) => {
@@ -331,11 +357,32 @@ function aiSheet(text) {
       if (val === undefined) notes.push(`${head[j]} "${raw}" isn't a valid ${f.endsWith('qty') ? 'whole number' : 'number'}`); else o[f] = val;
     });
     if (!AI_FIELDS.some(f => f !== 'not_on_invoice' && o[f] !== null) && !notes.length) return;   // empty line
+    // a line with no brand, UPC or model but numbers = the invoice's totals line: not a product. Kept aside to check the sums.
+    if (o.brand === null && o.upc === null && o.model === null) { totals.push({ line, qty: o.invoiced_qty ?? o.received_qty, raw: r.map(x => String(x ?? '').trim()).filter(Boolean).join(' | ') }); return; }
+    o._x = Object.fromEntries(extraIdx.map(j => [head[j], String(r[j] ?? '').trim()]));   // columns the app doesn't use, shown to the AI as-is
     if (notes.length) { bad.push(`line ${line}: ${notes.join('; ')}`); o.note = [o.note, ...notes].filter(Boolean).join('; '); }
     rows.push(o);
   });
-  return { rows, bad, cols: cols.filter(f => !['supplier', 'invoice_no', 'date'].includes(f)), skipped, meta };
+  // Kenny (Dec 25): a sheet with ONE quantity column (Quantity, Received or Invoiced) is what goes into the system: it counts as
+  // both invoiced and received. Only a sheet with both columns keeps them apart.
+  const q1 = ['invoiced_qty', 'received_qty'].filter(f => seen.has(f));
+  if (q1.length === 1) { const other = q1[0] === 'invoiced_qty' ? 'received_qty' : 'invoiced_qty'; rows.forEach(o => { o[other] = o[q1[0]]; }); seen.add(other); }
+  // a description column (no color / size columns): split the rows that fit the eyewear pattern exactly
+  const descCol = head.find((h, j) => map[j] === 'model' && /desc/i.test(h)), split = { done: 0, left: [] };
+  if (descCol && !seen.has('color_code') && !seen.has('lens_size')) {
+    const typeCol = head.find(h => /^type$/i.test(h));
+    rows.forEach(o => { const d = o.model, x = aiSplitDesc(d, typeCol ? o._x[typeCol] : '');
+      o._x[descCol + ' (as on the file)'] = d;
+      if (x) { o.model = x.model; o.color_code = x.color_code; o.lens_size = x.lens_size; o._x.Size = x.size; split.done++; } else split.left.push(d); });
+    if (split.done) { seen.add('color_code'); seen.add('lens_size'); }
+  }
+  cols.splice(0, cols.length, ...AI_FIELDS.filter(f => seen.has(f)));
+  // duplicates the app can't confirm as two SKUs: same brand + model + color + size on two rows
+  const idk = o => [o.brand, o.model, o.color_code, o.lens_size].map(v => String(v ?? '').trim().toLowerCase()).join('|'), byId = new Map(), dups = [];
+  rows.forEach((o, i) => { if (!o.model) return; const k = idk(o); if (byId.has(k)) dups.push([byId.get(k), i]); else byId.set(k, i); });
+  return { rows, bad, cols: cols.filter(f => !['supplier', 'invoice_no', 'date'].includes(f)), skipped, meta, totals, split, dups, extra: [...new Set(rows.flatMap(o => Object.keys(o._x || {})))] };
 }
+const q1note = sh => sh.cols.includes('invoiced_qty') && sh.cols.includes('received_qty') && sh.rows.every(r => r.invoiced_qty === r.received_qty) ? 'The file has one quantity per item: it is both invoiced and received.' : '';
 const aiCsvCell = v => { const s = v === null || v === undefined ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 function aiLines(rows) {
   const cents = v => v === null || v === undefined || Number.isNaN(Number(v)) ? null : Math.round(Number(v) * 100);
@@ -344,11 +391,13 @@ function aiLines(rows) {
     bin_code: r.bin ? String(r.bin).toUpperCase() : null, specs: r.specs, not_on_invoice: !!r.not_on_invoice,
     category: r.category, subcategory: r.subcategory, weight_oz: r.weight_oz, image_url: r.image_url }));
 }
+// Kenny's fixed receiving rules (Dec 25), sent with the first message of every receiving chat
+const AI_FIXED_RULES = '[App] Fixed rules from the admin: (1) What the admin attaches is what goes into the system. When a document gives only ONE quantity per item, it is both invoiced_qty and received_qty (set both). (2) Supplier and invoice # are optional; leave them blank if unknown, never ask twice; they can be edited on the lot later.';
 const aiRulesText = rules => 'My standing receiving rules. Follow them in this whole chat unless I say otherwise here. ' +
   'If a rule clashes with your own receiving rules or with the documents, ask me instead of guessing.\n' +
   rules.map((r, i) => `${i + 1}. ${r}`).join('\n') + '\n\n';
 const AI_SHOW = 300;   // rows drawn in the chat table (all rows still go to the draft)
-function aiReceive(typed) {
+function aiReceive(typed, preset) {   // preset {files, text}: opened by the AI operator with its attached files
   const st = { turns: [], rows: [], next: 1, qs: [], cost: 0, names: [], busy: false, rules: [], sheet: { rows: 0, units: 0 }, probs: [] };
   const m = modal(`<h2>Receive with AI</h2>
     <p class="muted small">Attach your receiver's count sheet and/or the invoice, then talk to it like a person: "row 3 is 42 dollars", "the Gucci is a 55 not a 52". When the rows look right, click Create draft lot. Nothing changes stock until you confirm the count on the lot.</p>
@@ -420,9 +469,9 @@ function aiReceive(typed) {
   };
   const rulesP = rpc('tfd_settings').then(r => { if (st.turns.length) return; st.rules = (r.settings.ai_receiving?.rules || []).filter(Boolean);
     q('#airules').textContent = st.rules.length ? `Following your ${st.rules.length} AI receiving rule${st.rules.length === 1 ? '' : 's'} (Settings → Inventory).` : ''; }).catch(() => {});
-  const send = async (auto = 0) => {
+  const send = async (auto = 0, given = null) => {
     if (st.busy) return;
-    const typedText = auto ? '' : q('#aim').value.trim(), picked = auto ? [] : [...q('#aif').files];
+    const typedText = auto ? '' : q('#aim').value.trim(), picked = auto ? [] : given || [...q('#aif').files];
     q('#aie').textContent = '';
     if (!auto && !typedText && !picked.length) { q('#aie').textContent = "Attach the receiver's count or the invoice, or type a message."; return; }
     st.busy = true; q('#aisend').disabled = true; q('#aisend').textContent = auto ? `Working… part ${auto + 1}` : 'Thinking…'; draw();
@@ -440,18 +489,29 @@ function aiReceive(typed) {
           st.sheet.rows += sh.rows.length; st.sheet.units += u;
           if (sh.meta.supplier && !q('#as').value.trim()) q('#as').value = sh.meta.supplier;
           if (sh.meta.invoice_no && !q('#ai_i').value.trim()) q('#ai_i').value = sh.meta.invoice_no;
-          // the AI gets the app's numbered copy (the rows exactly as loaded), not the original file
-          x.text = ['#', ...sh.cols].join(',') + '\n' + sh.rows.map(r => [r.n, ...sh.cols.map(f => r[f])].map(aiCsvCell).join(',')).join('\n');
+          // the AI gets the app's numbered copy (the rows exactly as loaded) plus the file's other columns as-is, not the original file
+          const ex = sh.extra || [];
+          x.text = ['#', ...sh.cols, ...ex.map(h => 'file: ' + h)].map(aiCsvCell).join(',') + '\n' + sh.rows.map(r => [r.n, ...sh.cols.map(f => r[f]), ...ex.map(h => (r._x || {})[h])].map(aiCsvCell).join(',')).join('\n');
           x.name = f.name + ' (rows as the app loaded them)';
-          appNotes.push(`[App] I loaded ${f.name} myself, exactly as it is: it is now rows #${first}–#${st.next - 1} (${sh.rows.length} rows, ${u} units), shown in the attached copy with their # numbers. Don't add these rows again; change them only as the admin asks, with set by row #.` +
-            (sh.skipped.length ? ` Columns I didn't load: ${sh.skipped.join(', ')}.` : '') +
+          const usd = c => '$' + c.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          const value = sh.rows.reduce((a, r) => a + (r.received_qty || 0) * (r.unit_cost || 0), 0);
+          const tot = (sh.totals || []).map(t => `line ${t.line} (${t.raw})`).join('; ');
+          const totQty = (sh.totals || []).map(t => t.qty).find(v => v != null);
+          const sp = sh.split || { done: 0, left: [] }, dups = (sh.dups || []).map(([a, b]) => `#${first + a} and #${first + b}`);
+          appNotes.push(`[App] I loaded ${f.name} myself, exactly as it is: it is now rows #${first}–#${st.next - 1} (${sh.rows.length} rows, ${u} units, ${usd(value)} at unit cost), shown in the attached copy with their # numbers. Don't add these rows again; change them only as the admin asks, with set by row #.` +
+            (q1note(sh) ? ' ' + q1note(sh) : '') +
+            (ex.length ? ` Columns marked "file:" are the file's other columns, as they are on the file (not loaded into lot fields).` : '') +
+            (tot ? ` I left out the totals line at the bottom: ${tot}.${totQty != null ? (totQty === u ? ' Its unit total matches the rows.' : ` Its unit total ${totQty} does NOT match the rows (${u}): tell the admin.`) : ''}` : '') +
+            (sp.done ? ` I split the description into model, color code and lens size on ${sp.done} rows that fit "[brand code] [type] model color lens bridge temple" exactly (lens 00 left blank). ${sp.left.length ? `${sp.left.length} rows didn't fit; their model still holds the whole description: split them only where it's clear, else ask.` : 'Every row fit.'}` : '') +
+            (dups.length ? ` These rows have the same brand, model, color and size (the app can't confirm them as two SKUs): ${dups.join(', ')}. Ask the admin what to do; never merge or change them on your own.` : '') +
             (sh.bad.length ? ` Values I couldn't read (left blank, flagged on the row): ${sh.bad.slice(0, 30).join(' | ')}${sh.bad.length > 30 ? ` and ${sh.bad.length - 30} more` : ''}.` : ''));
-          bubble('app', esc(`Loaded ${f.name}: ${sh.rows.length} rows, ${u} units${sh.skipped.length ? `. Not loaded: ${sh.skipped.join(', ')}` : ''}${sh.bad.length ? `. ${sh.bad.length} value(s) to check` : ''}.`)); bubbles++;
+          bubble('app', esc(`Loaded ${f.name}: ${sh.rows.length} rows, ${u} units, ${usd(value)}${tot ? `. Totals line left out${totQty != null ? (totQty === u ? ' (units match)' : ` (says ${totQty} units: different!)`) : ''}` : ''}${sp.done ? `. Description split on ${sp.done} rows${sp.left.length ? `, ${sp.left.length} left for the AI` : ''}` : ''}${dups.length ? `. ${dups.length} duplicate pair(s)` : ''}${sh.bad.length ? `. ${sh.bad.length} value(s) to check` : ''}.`)); bubbles++;
         }
         files.push(x);
       }
       if (st.probs.length) appNotes.push(`[App] I couldn't apply part of your last answer: ${st.probs.slice(0, 20).join(' | ')}${st.probs.length > 20 ? ` and ${st.probs.length - 20} more` : ''}.`);
       if (auto) appNotes.push('[App] Continue with the next part of the changes.');
+      if (!st.turns.length) appNotes.push(AI_FIXED_RULES);
       appNotes.push(status());
       const body = (!st.turns.length && st.rules.length ? aiRulesText(st.rules) : '') + typedText;
       turn = { role: 'user', text: (body ? body + '\n\n' : '') + appNotes.join('\n'), files };
@@ -479,6 +539,7 @@ function aiReceive(typed) {
     } finally { st.busy = false; q('#aisend').disabled = false; q('#aisend').textContent = 'Send'; draw(); }
   };
   q('#aisend').onclick = () => send(0);
+  if (preset && ((preset.files && preset.files.length) || preset.text)) { q('#aim').value = preset.text || ''; send(0, preset.files || []); }
   q('#aim').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(0); } };
   q('#aigo').onclick = async () => {
     try {
@@ -489,6 +550,7 @@ function aiReceive(typed) {
       const got = await rpc('tfd_receipt', { p_id: id }).then(x => ({ rows: x.lines.length, units: x.lines.reduce((a, l) => a + (l.received_qty || 0), 0) })).catch(() => null);
       const open = st.qs.length;
       m.remove(); location.hash = '#inventory/lots/' + id;
+      document.dispatchEvent(new CustomEvent('tfd:lot-draft', { detail: { id, rows: got ? got.rows : want.rows, units: got ? got.units : want.units } }));
       if (got && (got.rows !== want.rows || got.units !== want.units)) setTimeout(() => toast(`Check this lot: the chat had ${want.rows} rows / ${want.units} units but the draft has ${got.rows} rows / ${got.units} units.`, true), 400);
       else if (open) setTimeout(() => toast(`Draft lot made: ${want.rows} rows, ${want.units} units. ${open} thing${open === 1 ? ' was' : 's were'} still open in the chat: check ${open === 1 ? 'it' : 'them'} on the lot.`), 400);
       else setTimeout(() => toast(`Draft lot made: ${want.rows} rows, ${want.units} units (checked).`), 400);

@@ -39,7 +39,7 @@ const N = 1500;
   console.log(`  chat: sheet loaded + 2 AI parts in ${Date.now() - t} ms`);
   const last = await lastCall();
   ok(last.turns.length === 3 && /Continue with the next part/.test(last.turns[2].text), 'second part asked for by the page itself');
-  ok(last.turns[0].text.includes(`rows #1–#${N} (${N} rows, ${units} units)`), `AI told: ${N} rows, ${units} units`);
+  ok(last.turns[0].text.includes(`rows #1–#${N} (${N} rows, ${units} units, `), `AI told: ${N} rows, ${units} units`);
   ok(last.turns[0].text.includes('line 12: Received Qty "two" isn\'t a valid whole number'), 'bad quantity reported to the AI, not guessed');
   ok(last.turns[0].files[0].text.split('\n').length === N + 1, 'AI gets every row (numbered copy)');
   ok(last.turns[2].text.includes("[App] I couldn't apply part of your last answer: row #999999 doesn't exist") === false, 'nothing failed after part 1');
