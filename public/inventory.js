@@ -879,7 +879,6 @@ async function invStock(el) {
   INV.stockQ = INV.stockQ || { q: '', brand: '', bin: '', plat: '', sort: 'sku', dir: 1, show: 'in' };
   const q = INV.stockQ;
   const brands = [...new Set(stock.map(s => s.brand).filter(Boolean))].sort(), bins = [...new Set(stock.map(s => s.bin).filter(Boolean))].sort();
-  const out = stock.filter(s => s.on_hand === 0 && !s.out_dismissed);
   const totals = stock.reduce((a, s) => ({ units: a.units + s.on_hand, value: a.value + s.value_cents }), { units: 0, value: 0 });
   const cols = [['sku', 'SKU'], ['name', 'Product'], ['upc', 'UPC'], ['bin', 'Bin'], ['on_hand', 'On hand'], ...PLATS, ['held', 'Held'], ['sold_not_packed', 'Sold, not packed'], ['available', 'Available'],
     ['floor_tiktok', 'Floor (TikTok)'], ['floor_whatnot', 'Floor (Whatnot)'], ['value_cents', 'Value at cost'], ['last_received', 'Last received'], ['sold_30', 'Sold 30d']];
@@ -901,11 +900,7 @@ async function invStock(el) {
     el.querySelectorAll('[data-sku]').forEach(tr => tr.onclick = () => skuDrawer(tr.dataset.sku, () => invStock(el), bySku[tr.dataset.sku], moved));
     el.querySelectorAll('[data-mv]').forEach(b => b.onclick = e => { e.stopPropagation(); skuMove(stock.find(s => s.sku === b.dataset.mv), bySku[b.dataset.mv], moved); });
   };
-  const chip = s => `<span class="chip">${s.sku} ${esc(prodLabel(s))}<button class="dismiss" data-dis="${s.sku}" title="Dismiss until stock changes">×</button></span>`;
-  el.innerHTML = `${out.length ? `<div class="panel"><h2>Alerts</h2>
-      <div class="note bad"><b>Out of stock:</b> ${out.map(chip).join(' ')}</div>
-      <p class="muted small">× dismisses an alert until that SKU's stock changes again.</p></div>` : ''}
-    <div class="panel"><div class="head"><div><h2>Stock</h2><div class="muted small">${stock.length} SKUs · ${totals.units} units · ${money(totals.value)} at cost · click a row to see or edit everything</div></div>
+  el.innerHTML = `<div class="panel"><div class="head"><div><h2>Stock</h2><div class="muted small">${stock.length} SKUs · ${totals.units} units · ${money(totals.value)} at cost · click a row to see or edit everything</div></div>
       <div class="row"><select id="exl" class="inp"><option value="">Full inventory</option>${lists.map(l => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select>
       <button class="btn" id="exw">Export for Whatnot</button></div></div>
       <div class="row" style="margin-bottom:12px"><div class="seg" id="sshow">${[['in', `In stock (${stock.filter(s => s.on_hand > 0).length})`], ['out', `Out of stock (${stock.filter(s => s.on_hand === 0).length})`], ['all', 'All']].map(([k, l]) => `<button data-show="${k}" class="${q.show === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -922,7 +917,6 @@ async function invStock(el) {
   $('#sbin').onchange = () => { q.bin = $('#sbin').value; draw(); };
   $('#splat').onchange = () => { q.plat = $('#splat').value; draw(); };
   $('#exw').onclick = () => whatnotExport($('#exl').value ? Number($('#exl').value) : null);
-  el.querySelectorAll('[data-dis]').forEach(b => b.onclick = async () => { try { await rpc('tfd_alert_dismiss', { p_sku: b.dataset.dis, p_kind: 'out' }); invStock(el); } catch (e) { toast(e.message, true); } });
   draw();
 }
 

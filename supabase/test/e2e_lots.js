@@ -113,19 +113,19 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   await page.fill('#as', '100003'); await page.waitForSelector('#ago'); await page.fill('#aqty', '2'); await page.selectOption('#ar', 'damaged'); await page.click('#ago'); await page.waitForSelector('.banner.out');
   await shot(page, '6-adjust');
 
-  // Stock: dismiss alert, edit every field
+  // Stock: no alert box, edit every field
   await page.goto(BASE + '/#inventory/stock'); await page.waitForSelector('#stbl');
   ok((await page.textContent('#sshow')).includes('In stock'), 'stock in/out toggle');
-  ok((await page.textContent('tr[data-sku="100003"]')).includes('Low') && await page.locator('[data-dis]').count() === 0, 'low stock: tag in the table, no alert box');
+  ok((await page.textContent('tr[data-sku="100003"]')).includes('Low') && !(await page.textContent('body')).includes('Alerts'), 'low stock: tag in the table, no alert box');
   const adjust = async dir => {
     await page.goto(BASE + '/#inventory/adjustments'); await page.waitForSelector('#as'); await page.fill('#as', '100003'); await page.waitForSelector('#ago');
     await page.selectOption('#ad', dir); await page.fill('#aqty', '1'); await page.click('#ago'); await page.waitForSelector(`.banner:has-text("now ${dir === 'out' ? 0 : 1} on hand")`);
     await page.goto(BASE + '/#inventory/stock'); await page.waitForSelector('#stbl');
   };
   await adjust('out');
-  ok(await page.locator('[data-dis]').count() === 1, 'out of stock alert still shows');
-  await page.locator('[data-dis]').first().click(); await page.waitForTimeout(600);
-  ok(await page.locator('[data-dis]').count() === 0, 'alert dismissed');
+  ok(!(await page.textContent('body')).includes('Out of stock:'), 'out of stock: no alert box');
+  await page.click('[data-show="out"]'); ok(await page.locator('tr[data-sku="100003"]').count() === 1, 'sold-out SKU listed under the Out of stock button');
+  await page.click('[data-show="in"]');
   await adjust('in');
   await page.click('tr[data-sku="100003"]'); await page.waitForSelector('#psave');
   await page.fill('#pls', '62'); await page.fill('#pb', 'Oakley'); await page.click('#psave'); await page.waitForTimeout(600);
