@@ -592,11 +592,11 @@ const candText = c => `${esc(c.sku)} · ${esc(prodSub(c) || c.name || '')}${c.up
 function lotDeleteModal(lots, done) {
   const conf = lots.filter(l => l.status === 'confirmed');
   const m = modal(`<h2>Delete ${lots.length === 1 ? 'this lot' : lots.length + ' lots'}?</h2><p>${lots.map(l => esc(l.name)).join(', ')}</p>
-    ${conf.length ? `<div class="note warn"><b>${conf.length}</b> of these ${conf.length === 1 ? 'is' : 'are'} confirmed: ${conf.reduce((a, l) => a + (l.units || 0), 0)} unit(s) come back out of stock first. Blocked if any of those units already left stock or a show is holding them.</div>` : ''}
-    <p class="muted small">New SKUs a lot created are removed only if nothing else uses them; their numbers are never reused. Restorable from Versions.</p>
+    ${conf.length ? `<div class="note warn"><b>${conf.length}</b> of these ${conf.length === 1 ? 'is' : 'are'} confirmed: ${conf.reduce((a, l) => a + (l.units || 0), 0)} unit(s) come back out of stock first. Blocked if any of those units were sold or a show is holding them.</div>` : ''}
+    <p class="muted small">Everything the lot brought in goes with it: products, UPCs, costs and platform moves. A product stays only if another confirmed lot or a sale also uses it. Deleted SKU numbers aren't reused. Deleted by mistake? Inventory → Versions can bring it back.</p>
     <label class="f">Reason<input id="lr" class="inp" placeholder="e.g. duplicate upload"></label><div class="err" id="le"></div>
     <div class="actions"><button class="btn danger" id="ly">Delete</button></div>`);
-  m.querySelector('#ly').onclick = async () => { try { const x = await rpc('tfd_lot_delete', { p_ids: lots.map(l => l.id), p_reason: m.querySelector('#lr').value }); m.remove(); toast(`Deleted ${x.deleted} lot(s)`); done(); } catch (e) { m.querySelector('#le').textContent = e.message; } };
+  m.querySelector('#ly').onclick = async () => { try { const x = await rpc('tfd_lot_delete', { p_ids: lots.map(l => l.id), p_reason: m.querySelector('#lr').value }); m.remove(); toast(`Deleted ${x.deleted} lot(s)${x.products_removed ? ` and ${x.products_removed} product(s)` : ''}`); done(); } catch (e) { m.querySelector('#le').textContent = e.message; } };
 }
 
 // enter the cost of a "not on invoice" row after the lot is confirmed (unblocks the SKU for shows)
