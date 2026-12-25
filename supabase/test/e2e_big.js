@@ -1,6 +1,6 @@
-// End-to-end: a BIG lot through "Receive with AI" (1,500-row count sheet, ~4,500 units). The page loads the sheet itself (exactly
-// as it is), the fake AI answers with changes only, in two parts (auto "continue"), then: draft lot with every row and unit
-// (checked sheet → chat → draft), edit a cell, confirm the count. Times each step. Synthetic data only.
+// End-to-end: a BIG lot through the AI operator (1,500-row count sheet, ~4,500 units). The page loads the sheet itself (exactly
+// as it is), the AI sees a summary + only the rows that need a look and changes them by row #, then: draft lot with every row and
+// unit (checked), the Confirm card refused for a missing quantity, edit the cell, confirm the count. Times each step. Synthetic data only.
 const { chromium } = require('playwright');
 const fs = require('fs'); const path = require('path');
 const OUT = __dirname; const BASE = 'http://localhost:8899';
@@ -30,38 +30,38 @@ const psql = q => require('child_process').execFileSync('psql', ['-h', '/home/po
   // only a few fields required for this test; lot defaults fill category etc.
   await page.evaluate(() => rpc('tfd_set_setting', { p_key: 'inventory', p_value: { required_fields: ['brand', 'upc', 'received_qty'], show_suggest_max_units: 5, show_suggest_min_shows: 8, low_stock_default: 2 } }));
 
-  await page.goto(BASE + '/#inventory/lots'); await page.waitForSelector('#newr');
-  await page.click('#newr'); await page.waitForSelector('#rai'); await page.click('#rai'); await page.waitForSelector('#aisend');
-  await page.fill('#as', 'Big Supplier');
-  await page.setInputFiles('#aif', [csv]); await page.fill('#aim', 'Load this as is. Category for every row is Big Cat.');
+  await page.goto(BASE + '/#inventory/lots'); await page.waitForSelector('#opbtn'); await page.click('#opbtn');
+  await page.setInputFiles('#opf', [csv]); await page.fill('#opm', 'receive this lot as is');
   let t = Date.now();
-  await page.click('#aisend');
-  await page.waitForFunction(() => document.querySelectorAll('#aichat [data-who="ai"]').length === 2, null, { timeout: 120000 });
-  console.log(`  chat: sheet loaded + 2 AI parts in ${Date.now() - t} ms`);
+  await page.click('#opsend');
+  await page.waitForSelector('#op .opcard [data-yes]', { timeout: 120000 });
+  console.log(`  operator: sheet loaded, fixed, draft made in ${Date.now() - t} ms`);
   const last = await lastCall();
-  ok(last.turns.length === 3 && /Continue with the next part/.test(last.turns[2].text), 'second part asked for by the page itself');
-  ok(last.turns[0].text.includes(`rows #1–#${N} (${N} rows, ${units} units, `), `AI told: ${N} rows, ${units} units`);
-  ok(last.turns[0].text.includes('line 12: Received Qty "two" isn\'t a valid whole number'), 'bad quantity reported to the AI, not guessed');
-  ok(last.turns[0].files[0].text.split('\n').length === N + 1, 'AI gets every row (numbered copy)');
-  ok(last.turns[2].text.includes("[App] I couldn't apply part of your last answer: row #999999 doesn't exist") === false, 'nothing failed after part 1');
-  ok((await page.textContent('#aie')).includes("row #999999 doesn't exist"), 'a change naming a missing row is reported, not applied');
-  const sum = await page.textContent('#aisum');
-  ok(sum.includes(`${N + 1} rows, ${units + 1} units received`) && sum.includes(`count sheet: ${N} rows, ${units} units`), 'totals: ' + sum);
-  ok(await page.locator('#aitbl tr[data-air]').count() === 300 && (await page.textContent('#aitbl')).includes(`+ ${N + 1 - 300} more rows`), 'table shows 300 rows + "more" line');
-  ok((await page.textContent('#aitbl tr[data-air="7"]')).includes('0000123400007') && (await page.textContent('#aitbl tr[data-air="9"]')).includes('BB-9 001 50 Black, "Matte"'), 'UPC zeros and a name with comma + quotes kept exactly');
-  ok((await page.textContent('#aitbl tr[data-air="11"]')).includes('isn\'t a valid whole number'), 'bad quantity flagged on its row');
-
-  t = Date.now();
-  await page.click('#aigo'); await page.waitForSelector('#confirm', { timeout: 60000 }); await page.waitForFunction(n => document.querySelectorAll('tr[data-lid]').length === n, N + 1, { timeout: 60000 });
-  console.log(`  draft lot created + opened in ${Date.now() - t} ms`);
-  await page.waitForFunction(() => document.body.textContent.includes('(checked)'), null, { timeout: 10000 });
-  ok(true, `draft has all ${N + 1} rows; rows + units checked against the chat`);
-  const lotId = Number(page.url().split('/').pop());
+  const all = last.messages.flatMap(m => Array.isArray(m.content) ? m.content : []);
+  const load = all.find(c => c.type === 'tool_result' && /loaded rows #1–#/.test(c.content)).content;
+  ok(load.includes(`rows #1–#${N} (${N} rows, ${units} units, `), `AI told: ${N} rows, ${units} units`);
+  ok(load.includes('line 12: Received Qty "two" isn\'t a valid whole number'), 'bad quantity reported to the AI, not guessed');
+  const shown = load.split('Rows that need a look')[1] || '';
+  ok(shown.includes('BB-11 ') && !shown.includes('BB-12 ') && load.length < 6000, `AI sees only the rows that need a look (${load.length} characters for ${N} rows)`);
+  ok(JSON.stringify(last.messages[0]).length < 4000, 'the sheet itself is not pasted into the chat');
+  const edit = all.find(c => c.type === 'tool_result' && /change\(s\) made/.test(c.content)).content;
+  ok(edit.includes('no row #999999'), 'a change naming a missing row is reported, not applied');
+  const made = all.find(c => c.type === 'tool_result' && /Draft lot #\d+ made/.test(c.content)).content;
+  ok(made.includes(`${N} rows, ${units} units (checked: same as the chat)`), 'draft checked against the chat: ' + made.slice(0, 120));
+  const lotId = Number(made.match(/Draft lot #(\d+)/)[1]);
   const lot = await page.evaluate(id => rpc('tfd_receipt', { p_id: id }), lotId);
-  ok(lot.lines.length === N + 1 && lot.lines.reduce((a, l) => a + (l.received_qty || 0), 0) === units + 1, 'database: every row and unit');
-  ok(lot.lines.filter(l => l.category === 'Big Cat').length === N, 'AI change applied to all sheet rows (both parts)');
+  ok(lot.lines.length === N && lot.lines.reduce((a, l) => a + (l.received_qty || 0), 0) === units, 'database: every row and unit');
+  ok(lot.lines.filter(l => l.subcategory === 'AI Sub').length === N, 'rows [0] = every row');
   ok(lot.lines.find(l => l.line_no === 7).upc === '0000123400007', 'UPC zeros in the database');
-  ok(lot.lines.filter(l => l.subcategory === 'Big Sub').length === N, 'rows [0] = every row (set comes before the added row)');
+  ok(lot.lines.find(l => l.line_no === 9).model === 'BB-9 001 50 Black, "Matte"', 'a name with comma + quotes kept exactly');
+  ok(lot.supplier === 'Test Optics', 'supplier set from the chat');
+  // Confirm on the card: refused (row 11 has no quantity), the AI is told why
+  t = Date.now();
+  await page.click('#op .opcard [data-yes]');
+  await page.waitForFunction(() => /Confirm failed|Lot confirmed/.test(document.querySelector('#oplog').textContent), null, { timeout: 60000 });
+  ok((await page.textContent('#oplog')).includes('Confirm failed'), 'confirm refused while a row has no quantity');
+  await page.click('#opx');
+  await page.goto(BASE + '/#inventory/lots/' + lotId); await page.waitForFunction(n => document.querySelectorAll('tr[data-lid]').length === n, N, { timeout: 60000 });
 
   // fix the bad row (received qty) on the lot page, then confirm
   const row11 = page.locator('tr[data-lid]').nth(10).locator('[data-f="received_qty"]');

@@ -416,13 +416,13 @@ async function secInventory(el) {
     <div class="row"><select id="sxt" class="inp">${[['whatnot', 'Whatnot'], ['tiktok', 'TikTok'], ['unassigned', 'Unassigned']].map(([k, l]) => `<option value="${k}" ${k === ex ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn primary" id="sxs">Save</button></div></div>
     <div class="panel"><div class="head"><h2>Lot defaults</h2>${historyLink('lot_defaults')}</div>
-      <p class="muted small">A value here fills that cell on every new lot row whenever the row leaves it blank: New lot, CSV import, Receive with AI and + Add row.
+      <p class="muted small">A value here fills that cell on every new lot row whenever the row leaves it blank: New lot, CSV import, the AI operator and + Add row.
         You can still change or clear it on any row. Leave a box blank for no default. Applies to rows added from now on. UPC, received qty and unit cost never get a default.</p>
       <div class="grid">${LOT_DEFAULTS.map(([k, l, ph]) => `<label class="f">${l}<input id="ld_${k}" class="inp" value="${esc(S.settings.settings.lot_defaults?.[k] || '')}" placeholder="${ph || 'no default'}"></label>`).join('')}</div>
       <div class="actions"><button class="btn primary" id="lds">Save lot defaults</button></div></div>
-    <div class="panel"><div class="head"><h2>AI receiving rules</h2>${historyLink('ai_receiving')}</div>
-      <p class="muted small">Standing rules for <b>Receive with AI</b>, one per line, in plain words. Every receiving chat follows them without being told,
-        e.g. "Supplier X's invoice lists the color name before the model". What you type in a chat beats a rule for that chat. A new rule applies to chats opened after you save.</p>
+    <div class="panel"><div class="head"><h2>AI operator rules</h2>${historyLink('ai_receiving')}</div>
+      <p class="muted small">Standing rules for the <b>✦ AI operator</b>, one per line, in plain words. It follows them in every task without being told,
+        e.g. "Supplier X's invoice lists the color name before the model" or "Always show money with cents". What you type in a chat beats a rule for that chat. A new rule applies to chats started after you save.</p>
       <textarea id="air" class="inp" rows="6" style="width:100%" placeholder="One rule per line">${esc((S.settings.settings.ai_receiving?.rules || []).join('\n'))}</textarea>
       <div class="actions"><button class="btn primary" id="airs">Save rules</button></div></div>
     <div id="catw"></div><div class="panel"><div class="head"><h2>Inventory</h2>${historyLink('inventory')}</div>
