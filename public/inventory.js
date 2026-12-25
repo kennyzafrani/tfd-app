@@ -556,8 +556,8 @@ async function lotView(el, id) {
       <div class="row">${r.status === 'confirmed' ? '<button class="btn primary" id="lrep">Lot report</button>' : ''}${draft ? '<button class="btn danger" id="discard">Delete lot</button>' : '<button class="btn" id="labels">Print SKU labels</button>'}${r.status === 'confirmed' && S.state.me.role === 'admin' ? '<button class="btn" id="unc">Unconfirm (back to draft)</button><button class="btn danger" id="dell">Delete lot</button>' : ''}</div></div>
     <div class="grid">
       <label class="f">Lot name<input id="hn" class="inp" value="${esc(r.name)}"></label>
-      <label class="f"><span>Supplier ${req.has('supplier') ? '<span class="req">*</span>' : ''}</span>${comboInput('hs', 'supplier', r.supplier, draft ? '' : 'disabled')}</label>
-      <label class="f"><span>Invoice # ${req.has('invoice_no') ? '<span class="req">*</span>' : ''}</span><input id="hi" class="inp" value="${esc(r.invoice_no || '')}" ${draft ? '' : 'disabled'}></label>
+      <label class="f"><span>Supplier ${req.has('supplier') ? '<span class="req">*</span>' : ''}</span>${comboInput('hs', 'supplier', r.supplier)}</label>
+      <label class="f"><span>Invoice # ${req.has('invoice_no') ? '<span class="req">*</span>' : ''}</span><input id="hi" class="inp" value="${esc(r.invoice_no || '')}"></label>
       <label class="f"><span>Date received ${req.has('received_date') ? '<span class="req">*</span>' : ''}</span><input id="hd" class="inp" type="date" value="${esc(r.received_date)}" ${draft ? '' : 'disabled'}></label></div>
     <p class="muted small">${r.source_file ? `Imported from ${esc(r.source_file)} · ` : ''}Started by ${esc(r.created_by)}${r.confirmed_at ? ` · confirmed by ${esc(r.confirmed_by)} ${when(r.confirmed_at)}` : ''}</p></div>
     <div class="panel"><div class="head"><div><h2 style="margin:0">SKUs <span class="muted small">(${r.lines.length} row${r.lines.length === 1 ? '' : 's'})</span></h2>
@@ -570,7 +570,10 @@ async function lotView(el, id) {
   $('#hn').oninput = () => { nameEdited = true; };
 
   if (!draft) {
-    $('#hn').onchange = async () => { try { const x = await rpc('tfd_lot_header', { p_id: id, p_supplier: r.supplier, p_invoice_no: r.invoice_no, p_date: r.received_date, p_name: $('#hn').value }); toast('Renamed'); $('#lname').firstChild.textContent = x.name + ' '; } catch (e) { toast(e.message, true); } };
+    // after confirming: name, supplier and invoice # can still be corrected (0038); the date and the counted rows can't
+    const saveConfirmed = async () => { try { const x = await rpc('tfd_lot_header', { p_id: id, p_supplier: $('#hs').value, p_invoice_no: $('#hi').value, p_date: r.received_date, p_name: nameEdited ? $('#hn').value : null });
+      $('#hn').value = x.name; $('#lname').firstChild.textContent = x.name + ' '; nameEdited = false; toast('Saved'); } catch (e) { toast(e.message, true); } };
+    ['#hn', '#hs', '#hi'].forEach(s => $(s).addEventListener('change', saveConfirmed));
     if ($('#lrep')) $('#lrep').onclick = () => lotReport(id);
     $('#labels').onclick = () => printLabels(r.lines.filter(l => l.result_sku).map(l => ({ sku: l.result_sku, name: l.name || `${l.brand || ''} ${l.model || ''}`, qty: l.received_qty })));
     $('#lgrid').innerHTML = `<tr><th class="stk0">#</th><th class="stk1">SKU</th>${LOT_COLS.map(c => `<th>${c[1]}</th>`).join('')}<th>Lot image</th></tr>

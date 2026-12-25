@@ -61,6 +61,11 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   await page.click('#confirm'); await page.click('#cy'); await page.waitForSelector('text=Confirmed');
   await shot(page, '3-lot-confirmed');
   ok((await page.locator('#lgrid a[data-sku]').count()) === 3, 'confirmed lot shows SKUs + all details');
+  // supplier + invoice # can still be filled in after confirming (0038)
+  const inv0 = await page.inputValue('#hi');
+  await page.fill('#hi', 'LATE-1'); await page.press('#hi', 'Tab'); await page.waitForFunction(() => document.querySelector('#hn').value.includes('LATE-1'));
+  await page.reload(); await page.waitForSelector('#lrep'); ok(await page.inputValue('#hi') === 'LATE-1' && await page.isDisabled('#hd'), 'invoice # edited after confirm (date stays locked)');
+  await page.fill('#hi', inv0); await page.press('#hi', 'Tab'); await page.waitForFunction(() => !document.querySelector('#hn').value.includes('LATE-1'));
 
   // Lot 2: returning piece by UPC + Match all, plus photo
   await page.goto(BASE + '/#inventory/lots'); await page.waitForSelector('#newr');
