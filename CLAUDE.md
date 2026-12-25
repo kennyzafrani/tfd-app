@@ -118,7 +118,7 @@ Afterward reset sequences to `max(id)` (or 1 if empty) — Kenny wants clean ids
 - `bash supabase/test/run_db.sh` → fresh DB, every migration in order with its phase test, then a
   safe-update lint. Must print **ALL DATABASE TESTS PASSED**.
 - `bash supabase/test/run_e2e.sh` → Playwright browser tests against `test/fake_supabase.js` on :8899:
-  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot e2e_weight e2e_subst e2e_extra e2e_dbl e2e_ai e2e_big e2e_op`. Must print **ALL BROWSER TESTS PASSED**.
+  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot e2e_weight e2e_subst e2e_extra e2e_dbl e2e_ai e2e_big e2e_op e2e_skuplat`. Must print **ALL BROWSER TESTS PASSED**.
 - `headers.json` holds the real TikTok (63) and Whatnot (22) CSV header rows (headers only, no data).
 - Tests use synthetic data only. Beauty Benders sample files were format reference only — never use BB data.
 
@@ -128,7 +128,7 @@ Kenny chose "workflow manual + functions": Claude does admin work by calling `tf
 user. Full steps are in the Operator Manual. Summary:
 - **Receiving a lot:** from the receiver's template + supplier invoice → `tfd_receipt_create` →
   `tfd_receipt_confirm`. Flag every invoiced vs received difference.
-- **Platform split:** `tfd_split_update` / `tfd_split_move`. Extra units go where Settings → Inventory says (or the lot's own choice).
+- **Platform split:** `tfd_split_update` / `tfd_split_move`. Extra units go where Settings → Inventory says (or the lot's own choice). Per product: Inventory → Stock shows Whatnot / TikTok / Unassigned with a **Move** button on each row, and the product page has the same **Platforms** box (`platBox`, uses `tfd_split_set`).
 - **Create shows** (live mapping, or "Whatnot listings" on Whatnot), reply with link + rates + inventory choice.
 - **After a show:** import TikTok "To Ship" or Whatnot show report, enter show start/end, hours, ad spend;
   fix obvious matches; anything unclear → Kenny; send the review; **finalize only when Kenny says "finalize"**.
