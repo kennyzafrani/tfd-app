@@ -567,31 +567,53 @@ function secWhatnot(el) {
 }
 // ---------------- activity log ----------------
 async function renderActivity() {
-  const q = S.actQ || {};
-  const d = await rpc('tfd_activity', { p_filters: Object.fromEntries(Object.entries(q).filter(([, v]) => v)) });
+  const q = S.actQ || {}, flt = Object.fromEntries(Object.entries(q).filter(([, v]) => v));
+  const d = await rpc('tfd_activity', { p_filters: { ...flt, grouped: true } });
   const opt = (arr, cur) => '<option value="">All</option>' + arr.map(a => `<option ${a === cur ? 'selected' : ''}>${esc(a)}</option>`).join('');
-  $('#main').innerHTML = `<div class="head"><div><h1>Activity Log</h1><p class="muted small">Every change, who made it and why. Entries can't be edited or deleted.</p></div></div>
+  const who = r => r.actor === 'Claude' ? '<span class="tag claude">Claude</span>' : esc(r.actor);
+  const notes = r => [['Reason', r.reason], ['Request', r.request], ['File', r.file]].filter(x => x[1]).map(([l, t]) => `<div class="muted small">${l}: ${esc(t)}</div>`).join('');
+  $('#main').innerHTML = `<div class="head"><div><h1>Activity Log</h1><p class="muted small">Every change, who made it and why. A big action is one line; open it to see each change. Entries can't be edited or deleted.</p></div></div>
     <div class="panel"><div class="grid">
       <label class="f">From<input type="date" id="af" class="inp" value="${q.from || ''}"></label><label class="f">To<input type="date" id="at" class="inp" value="${q.to || ''}"></label>
       <label class="f">Who<select id="aa" class="inp">${opt(d.facets.actors, q.actor)}</select></label><label class="f">Tab<select id="ab" class="inp">${opt(d.facets.tabs, q.tab)}</select></label>
       <label class="f">Action<select id="ac" class="inp">${opt(d.facets.actions, q.action)}</select></label><label class="f">Search (SKU, show, order #…)<input id="aq" class="inp" value="${esc(q.q || '')}"></label></div>
       <div class="actions"><button class="btn" id="ax">Clear</button><button class="btn primary" id="ago">Filter</button></div></div>
     <div class="panel"><table><tr><th>When</th><th>Who</th><th>Tab</th><th>What changed</th><th></th></tr>
-    ${d.rows.map(r => `<tr><td class="small" style="white-space:nowrap">${when(r.at)}</td>
-      <td>${r.actor === 'Claude' ? '<span class="tag claude">Claude</span>' : esc(r.actor)}</td><td class="small">${esc(r.tab)}</td>
-      <td>${esc(r.summary)}${r.reason ? `<div class="muted small">Reason: ${esc(r.reason)}</div>` : ''}${r.request ? `<div class="muted small">Request: ${esc(r.request)}</div>` : ''}${r.file ? `<div class="muted small">File: ${esc(r.file)}</div>` : ''}${r.undone_by ? `<div class="small"><span class="tag off">Undone (#${r.undone_by})</span></div>` : ''}</td>
-      <td>${r.can_undo ? `<button class="btn" data-undo="${r.id}">Undo</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing here yet.</td></tr>'}
-    </table></div>`;
+    ${d.groups.map((g, i) => `<tr><td class="small" style="white-space:nowrap">${when(g.at)}${g.n > 1 && when(g.from) !== when(g.at) ? `<div class="muted">since ${when(g.from)}</div>` : ''}</td>
+      <td>${who(g)}</td><td class="small">${esc(g.tab)}</td>
+      <td>${esc(g.summary)}${notes(g)}${g.undone ? `<div class="small"><span class="tag off">${g.n > 1 ? `${g.undone} of ${g.n} undone` : `Undone (#${g.undone_by})`}</span></div>` : ''}
+        ${g.n > 1 ? `<div style="margin-top:4px"><button class="btn" data-more="${i}" aria-expanded="false">Show all ${g.n}</button></div>` : ''}</td>
+      <td>${g.undo_id ? `<button class="btn" data-undo="${g.undo_id}">Undo</button>` : ''}</td></tr>
+      ${g.n > 1 ? `<tr data-det="${i}" hidden><td colspan="5"><div style="max-height:360px;overflow:auto"></div></td></tr>` : ''}`).join('') || '<tr><td colspan="5" class="muted">Nothing here yet.</td></tr>'}
+    </table>${d.groups.length >= 500 ? '<p class="muted small">Showing the newest 500 lines. Use the filters to go further back.</p>' : ''}</div>`;
+  const known = {};   // entry id → summary, for the Undo window
+  d.groups.forEach(g => { if (g.undo_id) known[g.undo_id] = g.undo_summary; });
   $('#ago').onclick = () => { S.actQ = { from: $('#af').value, to: $('#at').value, actor: $('#aa').value, tab: $('#ab').value, action: $('#ac').value, q: $('#aq').value }; renderActivity(); };
   $('#ax').onclick = () => { S.actQ = {}; renderActivity(); };
-  document.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => {
-    const r = d.rows.find(x => x.id === Number(b.dataset.undo));
-    const m = modal(`<h2>Undo this change?</h2><p>${esc(r.summary)}</p><label class="f">Reason<input id="ur" class="inp"></label><div class="err" id="ue"></div>
+  const wireUndo = root => root.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => {
+    const id = Number(b.dataset.undo);
+    const m = modal(`<h2>Undo this change?</h2><p>${esc(known[id])}</p><label class="f">Reason<input id="ur" class="inp"></label><div class="err" id="ue"></div>
       <div class="actions"><button class="btn primary" id="uy">Undo</button></div>`);
     m.querySelector('#uy').onclick = async () => {
-      try { await rpc('tfd_undo', { p_id: r.id, p_reason: $('#ur').value, p_confirm: true }); m.remove(); toast('Undone'); renderActivity(); }
+      try { await rpc('tfd_undo', { p_id: id, p_reason: $('#ur').value, p_confirm: true }); m.remove(); toast('Undone'); renderActivity(); }
       catch (e) { $('#ue').textContent = e.message; }
     };
+  });
+  wireUndo($('#main'));
+  document.querySelectorAll('[data-more]').forEach(b => b.onclick = async () => {
+    const g = d.groups[b.dataset.more], tr = document.querySelector(`[data-det="${b.dataset.more}"]`), box = tr.querySelector('div');
+    if (!tr.hidden) { tr.hidden = true; b.textContent = `Show all ${g.n}`; b.setAttribute('aria-expanded', 'false'); return; }
+    if (!box.innerHTML) {
+      try {
+        const x = await rpc('tfd_activity', { p_filters: { ...flt, group: g.key } });
+        x.rows.forEach(r => { known[r.id] = r.summary; });
+        box.innerHTML = `<table>${x.rows.map(r => `<tr><td class="small" style="white-space:nowrap">${when(r.at)}</td>
+          <td class="small">${esc(r.summary)}${g.reason ? '' : notes(r)}${r.undone_by ? ` <span class="tag off">Undone (#${r.undone_by})</span>` : ''}</td>
+          <td>${r.can_undo ? `<button class="btn" data-undo="${r.id}">Undo</button>` : ''}</td></tr>`).join('')}</table>`;
+        wireUndo(box);
+      } catch (e) { toast(e.message, true); return; }
+    }
+    tr.hidden = false; b.textContent = 'Hide'; b.setAttribute('aria-expanded', 'true');
   });
 }
 
