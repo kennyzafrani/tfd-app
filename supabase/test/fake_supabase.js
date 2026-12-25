@@ -120,7 +120,7 @@ async function supabase(req, res, url) {
       else if (prev.name === 'tfd_lineup_options') {
         const find = (o, out = []) => { if (Array.isArray(o)) o.forEach(x => find(x, out)); else if (o && typeof o === 'object') { if (o.role === 'streamer' && o.id) out.push(o); Object.values(o).forEach(x => find(x, out)); } return out; };
         const st = find(d)[0];
-        content = [say('Making the show.'), use('tfd_show_save', { p_id: null, p: { type: 'live', platform: 'whatnot', name: 'Operator test show', list_id: null, fees: null, people: [{ profile_id: st && st.id, role: 'streamer' }] }, change_summary: `Start a live Whatnot show "Operator test show" with ${st && st.name} as streamer.` })];
+        content = [say('Making the show.'), use('tfd_show_save', { p_id: null, p: { type: 'live', platform: 'whatnot', name: 'Operator test show', fees: null, people: [{ profile_id: st && st.id, role: 'streamer' }] }, change_summary: `Start a live Whatnot show "Operator test show" with ${st && st.name} as streamer.` })];
       }
       else if (prev.name === 'tfd_show_save') content = [say(tr.is_error ? 'That failed: ' + res_ : `Show #${res_} is live.`)];
       else if (prev.name === 'lot_load') content = [say(/#3 \(unit_cost\)/.test(res_) ? 'Row 3 has no cost; the admin said $12.' : 'Loaded.'), use('lot_edit', { set: [{ rows: [3], field: 'unit_cost', value: '12' }], supplier: 'Test Optics' })];

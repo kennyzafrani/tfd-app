@@ -10,7 +10,7 @@ const OP_TEXT_FILE_MAX = 20000;   // characters of a text/CSV file shown to the 
 const OP_ROLES = ['admin', 'claude'];
 
 const OP_GUIDE = `# The app (TheFrameDrop ops app)
-Tabs: Dashboard (numbers), Inventory (stock, lots = shipments received, platform split, bins, lists), Shows (live shows, imports, review, finalize),
+Tabs: Dashboard (numbers), Inventory (stock, lots = shipments received, platform split, bins), Shows (live shows, imports, review, finalize),
 Fulfillment (packing), Payroll, Ledger (money in/out, returns), Settings, Activity Log. Pages for open_page: dashboard, inventory, inventory/lots,
 inventory/lots/<lot id>, shows, shows/<show id>, shows/new, shows/deleted, fulfillment, fulfillment/pack, fulfillment/picklist, payroll,
 payroll/person/<profile id>, ledger, settings/<section> (platforms, pay, people, roles, pricing, rules, inventory, values, photos, backups, security, whatnot), activity.

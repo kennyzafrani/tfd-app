@@ -1,8 +1,8 @@
 'use strict';
-// Inventory tab: Lots (receiving), Adjustments, Stock, Lists, Bins, Versions. Uses rpc/modal/toast/esc/money/when/CFG/token from app.js.
+// Inventory tab: Lots (receiving), Adjustments, Stock, Platforms, Bins, Versions. Uses rpc/modal/toast/esc/money/when/CFG/token from app.js.
 
 const INV = { sub: 'lots', fv: {} };
-const INV_SUBS = [['lots', 'Lots'], ['adjustments', 'Adjustments'], ['stock', 'Stock'], ['platforms', 'Platforms'], ['lists', 'Lists'], ['bins', 'Bins'], ['versions', 'Versions']];
+const INV_SUBS = [['lots', 'Lots'], ['adjustments', 'Adjustments'], ['stock', 'Stock'], ['platforms', 'Platforms'], ['bins', 'Bins'], ['versions', 'Versions']];
 const REASONS_OUT = ['damaged', 'lost', 'theft', 'personal/sample', 'return to supplier', 'count correction'];
 const dollarsIn = v => { const s = String(v ?? '').replace(/[$,\s]/g, ''); if (s === '') return null; const n = Number(s); if (!Number.isFinite(n) || n < 0) throw new Error('"' + v + '" isn\'t a dollar amount'); return Math.round(n * 100); };
 const intIn = (v, label) => { const s = String(v ?? '').trim(); if (s === '') return null; const n = Number(s); if (!Number.isInteger(n) || n < 0) throw new Error(label + ' must be a whole number'); return n; };
@@ -23,7 +23,7 @@ async function renderInventory() {
   const el = $('#inv');
   try {
     INV.fv = await rpc('tfd_field_values');
-    await ({ lots: invLots, adjustments: invAdjust, stock: invStock, platforms: invPlatforms, lists: invLists, bins: invBins, versions: invVersions })[INV.sub](el);
+    await ({ lots: invLots, adjustments: invAdjust, stock: invStock, platforms: invPlatforms, bins: invBins, versions: invVersions })[INV.sub](el);
   } catch (e) { el.innerHTML = `<div class="note bad">${esc(e.message)}</div>`; }
 }
 
@@ -586,7 +586,7 @@ function cellRead(c, raw) {
 }
 function lineFields(l) {
   const o = {}; LOT_COLS.forEach(([k]) => o[k] = l[k]); o.invoiced_qty = invFor(o);
-  return { ...o, lists: l.lists || [], map_sku: l.map_sku, confirmed_new: l.confirmed_new, update_catalog: l.update_catalog };
+  return { ...o, map_sku: l.map_sku, confirmed_new: l.confirmed_new, update_catalog: l.update_catalog };
 }
 const candText = c => `${esc(c.sku)} · ${esc(prodSub(c) || c.name || '')}${c.upc ? ' · UPC ' + esc(c.upc) : ''} · ${c.on_hand} on hand`;
 
@@ -873,7 +873,7 @@ async function invAdjust(el) {
 
 // ================================================================ Stock
 async function invStock(el) {
-  const [stock, lists, split] = await Promise.all([rpc('tfd_stock'), rpc('tfd_lists'), rpc('tfd_split_data')]);
+  const [stock, split] = await Promise.all([rpc('tfd_stock'), rpc('tfd_split_data')]);
   const bySku = Object.fromEntries(split.rows.map(r => [r.sku, r]));
   const setPlat = s => { const r = bySku[s.sku]; PLATS.forEach(([k]) => { s[k] = r ? r[k] : 0; }); };
   stock.forEach(setPlat);
@@ -902,8 +902,7 @@ async function invStock(el) {
     el.querySelectorAll('[data-mv]').forEach(b => b.onclick = e => { e.stopPropagation(); skuMove(stock.find(s => s.sku === b.dataset.mv), bySku[b.dataset.mv], moved); });
   };
   el.innerHTML = `<div class="panel"><div class="head"><div><h2>Stock</h2><div class="muted small">${stock.length} SKUs · ${totals.units} units · ${money(totals.value)} at cost · click a row to see or edit everything</div></div>
-      <div class="row"><select id="exl" class="inp"><option value="">Full inventory</option>${lists.map(l => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select>
-      <button class="btn" id="exw">Export for Whatnot</button></div></div>
+      <button class="btn" id="exw" title="Every unit assigned to Whatnot">Export for Whatnot</button></div>
       <div class="row" style="margin-bottom:12px"><div class="seg" id="sshow">${[['in', `In stock (${stock.filter(s => s.on_hand > 0).length})`], ['out', `Out of stock (${stock.filter(s => s.on_hand === 0).length})`], ['all', 'All']].map(([k, l]) => `<button data-show="${k}" class="${q.show === k ? 'on' : ''}">${l}</button>`).join('')}</div>
         <input id="sq" class="inp" placeholder="Search anything: SKU, name, model, color, size, UPC, bin, lot…" style="flex:1;min-width:200px" value="${esc(q.q)}">
         <select id="sb" class="inp"><option value="">All brands</option>${brands.map(b => `<option ${b === q.brand ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
@@ -917,7 +916,7 @@ async function invStock(el) {
   $('#sb').onchange = () => { q.brand = $('#sb').value; draw(); };
   $('#sbin').onchange = () => { q.bin = $('#sbin').value; draw(); };
   $('#splat').onchange = () => { q.plat = $('#splat').value; draw(); };
-  $('#exw').onclick = () => whatnotExport($('#exl').value ? Number($('#exl').value) : null);
+  $('#exw').onclick = () => whatnotExport();
   draw();
 }
 
@@ -1082,7 +1081,7 @@ async function invVersions(el) {
     const i = Number(b.dataset.v), v = vs[i];
     const m = modal(`<h2>Restore inventory?</h2>
       <p>Inventory goes back to exactly how it was right after:<br><b>${esc(v.summary)}</b> <span class="muted small">(${when(v.at)}, ${esc(v.actor || '')})</span></p>
-      <div class="note warn">Every later version shown above it will be reversed: stock, SKUs, lots, bins, lists and alerts. Nothing is deleted from history, and you can reverse this restore from this same page.</div>
+      <div class="note warn">Every later version shown above it will be reversed: stock, SKUs, lots, bins and alerts. Nothing is deleted from history, and you can reverse this restore from this same page.</div>
       <label class="f">Reason<input id="vr" class="inp"></label><label class="f" style="margin-top:10px">Type RESTORE to confirm<input id="vc" class="inp" autocomplete="off"></label>
       <div class="err" id="ve"></div><div class="actions"><button class="btn danger" id="vgo">Restore</button></div>`);
     m.querySelector('#vgo').onclick = async () => {
@@ -1114,8 +1113,8 @@ function downloadCSV(name, header, rows) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-async function whatnotExport(listId, preloaded) {
-  const d = preloaded || await rpc('tfd_whatnot_export', { p_list_id: listId });
+async function whatnotExport(preloaded) {   // preloaded = a show's export; otherwise every unit assigned to Whatnot
+  const d = preloaded || { ...await rpc('tfd_whatnot_export', { p_list_id: null }), list: 'Whatnot inventory' };
   const w = d.settings;
   if (!d.rows.length) return toast('Nothing in stock to export for ' + d.list, true);
   const blank = [['type', 'Type'], ['shipping_profile', 'Shipping Profile'], ['offerable', 'Offerable'], ['hazmat', 'Hazmat']].filter(([k]) => !w[k]);
@@ -1138,55 +1137,6 @@ async function whatnotExport(listId, preloaded) {
     downloadCSV(`Whatnot upload - ${d.list} - ${new Date().toLocaleDateString('en-CA')}.csv`, header, rows);
     await rpc('tfd_export_logged', { p_what: 'Whatnot upload: ' + d.list + ' at $' + (price / 100).toFixed(2), p_rows: rows.length }).catch(() => {});
   };
-}
-
-// ================================================================ Lists
-async function invLists(el) {
-  const [lists, stock] = await Promise.all([rpc('tfd_lists'), rpc('tfd_stock')]);
-  el.innerHTML = `<div class="panel"><div class="head"><div><h2>Lists</h2><p class="muted small">Saved views of your stock. A SKU in two lists shares one count. Deleting a list never touches stock.</p></div>
-      <button class="btn primary" id="nl">New list</button></div>
-    <table><tr><th>Name</th><th>Type</th><th>SKUs</th><th>Units</th><th></th></tr>
-    ${lists.map(l => `<tr><td><b>${esc(l.name)}</b>${l.pct ? ` <span class="tag">${l.pct}% of stock</span>` : ''}</td><td>${l.kind === 'manual' ? 'Hand-picked' : 'Rule'}</td><td>${l.count}</td><td>${l.units}</td>
-      <td class="row"><button class="btn" data-ex="${l.id}">Export for Whatnot</button><button class="btn" data-ed="${l.id}">Edit</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No lists yet.</td></tr>'}</table></div>`;
-  $('#nl').onclick = () => listModal(null, stock, () => invLists(el));
-  el.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => listModal(lists.find(l => l.id === Number(b.dataset.ed)), stock, () => invLists(el)));
-  el.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => whatnotExport(Number(b.dataset.ex)));
-}
-
-function listModal(l, stock, done) {
-  const v = l || { name: '', kind: 'rule', rule: {}, pct: null, skus: [] };
-  const brands = INV.fv.brand || [];
-  const ru = v.rule || {};
-  const csv = a => (a || []).join(', ');
-  const m = modal(`<h2>${l ? 'Edit list' : 'New list'}</h2>
-    <div class="grid"><label class="f">Name<input id="ln_" class="inp" value="${esc(v.name)}"></label>
-      <label class="f">Type<select id="lk" class="inp"><option value="rule" ${v.kind === 'rule' ? 'selected' : ''}>Rule (updates itself)</option><option value="manual" ${v.kind === 'manual' ? 'selected' : ''}>Hand-picked SKUs</option></select></label>
-      <label class="f">% of each SKU's units (blank = all)<input id="lp" class="inp" type="number" min="1" max="100" value="${v.pct ?? ''}"></label></div>
-    <div id="lrule"><h3>Rule</h3><p class="muted small">Leave a field blank to include everything. Lists of values are comma-separated.</p>
-      <div class="row">${brands.map(b => `<label class="small"><input type="checkbox" data-br="${esc(b)}" ${(ru.brands || []).some(x => x.toLowerCase() === b.toLowerCase()) ? 'checked' : ''}> ${esc(b)}</label>`).join('') || '<span class="muted small">Brands show up here once you receive them in a lot.</span>'}</div>
-      <div class="grid" style="margin-top:10px">
-        <label class="f">Categories<input id="rc" class="inp" value="${esc(csv(ru.categories))}"></label><label class="f">Subcategories<input id="rsc" class="inp" value="${esc(csv(ru.subcategories))}"></label>
-        <label class="f">Suppliers<input id="rsu" class="inp" value="${esc(csv(ru.suppliers))}"></label><label class="f">Lot #s<input id="rre" class="inp" value="${esc(csv(ru.receipts))}"></label>
-        <label class="f">Retail from ($)<input id="rr1" class="inp" type="number" step="0.01" value="${dl(ru.retail_min)}"></label><label class="f">Retail to ($)<input id="rr2" class="inp" type="number" step="0.01" value="${dl(ru.retail_max)}"></label>
-        <label class="f">On hand at least<input id="rq1" class="inp" type="number" min="0" value="${ru.qty_min ?? ''}"></label><label class="f">On hand at most<input id="rq2" class="inp" type="number" min="0" value="${ru.qty_max ?? ''}"></label></div></div>
-    <div id="lman"><h3>SKUs</h3><textarea id="lsk" class="inp" rows="5" style="width:100%" placeholder="One SKU per line, or comma-separated">${esc((v.skus || []).join('\n'))}</textarea>
-      <p class="muted small">${stock.length} SKUs in stock. </p></div>
-    <div class="err" id="lerr"></div><div class="actions">${l ? '<button class="btn danger" id="ldel">Delete list</button>' : ''}<button class="btn primary" id="lsv">Save list</button></div>`);
-  const sync = () => { const r = $('#lk').value === 'rule'; $('#lrule').classList.toggle('hidden', !r); $('#lman').classList.toggle('hidden', r); };
-  $('#lk').onchange = sync; sync();
-  const split = s => s.split(/[,\n]/).map(x => x.trim()).filter(Boolean);
-  m.querySelector('#lsv').onclick = async () => {
-    try {
-      const kind = $('#lk').value;
-      const rule = kind === 'rule' ? Object.fromEntries(Object.entries({
-        brands: [...m.querySelectorAll('[data-br]')].filter(x => x.checked).map(x => x.dataset.br), categories: split($('#rc').value), subcategories: split($('#rsc').value),
-        suppliers: split($('#rsu').value), receipts: split($('#rre').value), retail_min: dollarsIn($('#rr1').value), retail_max: dollarsIn($('#rr2').value),
-        qty_min: intIn($('#rq1').value, 'On hand at least'), qty_max: intIn($('#rq2').value, 'On hand at most') }).filter(([, x]) => x !== null && !(Array.isArray(x) && !x.length))) : {};
-      await rpc('tfd_list_save', { p_id: l ? l.id : null, p_name: $('#ln_').value, p_kind: kind, p_rule: rule, p_pct: intIn($('#lp').value, '%'), p_skus: kind === 'manual' ? split($('#lsk').value) : [] });
-      m.remove(); toast('Saved'); done();
-    } catch (e) { m.querySelector('#lerr').textContent = e.message; }
-  };
-  if (l) m.querySelector('#ldel').onclick = async () => { if (!confirm('Delete list "' + l.name + '"? Stock is not touched.')) return; try { await rpc('tfd_list_delete', { p_id: l.id }); m.remove(); done(); } catch (e) { toast(e.message, true); } };
 }
 
 // ================================================================ Labels (Code 128)

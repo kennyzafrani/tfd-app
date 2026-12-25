@@ -38,11 +38,8 @@ const OP_TOOLS = {
   tfd_bin_create: ['draft', 'Create a new empty bin.'],
   tfd_bin_verify: ['change', 'Record a bin count (counted units per SKU) and fix differences. Run with p_confirm false first to see the differences, tell the admin, then true.', { p_counts: '{sku: counted units}' }],
   tfd_inventory_value: ['look', 'Inventory value at cost (FIFO), units, by brand.'],
-  tfd_lists: ['look', 'Saved inventory lists (used to pick what a show sells).'],
-  tfd_list_save: ['change', 'Create or edit an inventory list (p_id null = new).', { p_kind: 'manual or rule', p_rule: 'rule filter object (same shape as existing rule lists)', p_pct: 'percent of each SKU, or null', p_skus: 'SKUs for a manual list' }],
-  tfd_list_delete: ['change', 'Delete an inventory list.'],
   tfd_export_logged: ['draft', 'Note in the Activity Log that a file was exported (the page does this itself; rarely needed).'],
-  tfd_whatnot_export: ['look', 'Rows of the Whatnot inventory upload file (capped at Whatnot\'s share). The admin downloads the file on the Inventory page.', { p_list_id: 'list id or null', p_all: 'all SKUs' }],
+  tfd_whatnot_export: ['look', 'Rows of the Whatnot inventory upload file (capped at Whatnot\'s share). The admin downloads the file on the Inventory page.', { p_list_id: 'always null', p_all: 'true = every available unit, not only Whatnot\'s share' }],
   // ---- inventory: platform split
   tfd_split_data: ['look', 'Platform split: per SKU on hand, Whatnot share, TikTok share, Unassigned, held, plus the saved split %. Big: use result_filter.'],
   tfd_split_rules: ['look', 'Brand split rules (brand → Whatnot % / TikTok %).'],
@@ -73,8 +70,8 @@ const OP_TOOLS = {
   tfd_shows: ['look', 'All shows: id, name, platform, type, status (live, ended, matched, finalized), dates, people.'],
   tfd_shows_deleted: ['look', 'Deleted shows.'],
   tfd_show: ['look', 'One show: setup, people, fees, parts, pulls, bundles, totals, status.'],
-  tfd_lineup_options: ['look', 'Who can be on a show (streamers, assistants) with their rates, inventory lists, and the platform fees.'],
-  tfd_show_save: ['change', 'Create a show (p_id null; it goes LIVE right away) or edit its setup. p = {type: "live" (live mapping) or "listed" (Whatnot listings, Whatnot only), platform: "whatnot" or "tiktok", name, list_id (inventory list or null = full inventory), split_mode ("even" or "lead" when 2+ streamers), fees (null = the platform\'s saved fees), people: [{profile_id, role: "streamer" or "assistant", lead}]}. Use tfd_lineup_options for ids. Ask which streamer if not said.', { p: 'show setup object' }],
+  tfd_lineup_options: ['look', 'Who can be on a show (streamers, assistants) with their rates, and the platform fees.'],
+  tfd_show_save: ['change', 'Create a show (p_id null; it goes LIVE right away) or edit its setup. p = {type: "live" (live mapping) or "listed" (Whatnot listings, Whatnot only), platform: "whatnot" or "tiktok", name, split_mode ("even" or "lead" when 2+ streamers), fees (null = the platform\'s saved fees), people: [{profile_id, role: "streamer" or "assistant", lead}]}. Use tfd_lineup_options for ids. Ask which streamer if not said.', { p: 'show setup object' }],
   tfd_show_stock_mode: ['change', 'Show sells from its platform\'s share ("platform") or all stock ("all").', { p_mode: 'platform or all' }],
   tfd_show_end: ['change', 'End a live show.', { p_confirm: 'confirm text if the app asks' }],
   tfd_show_reopen: ['change', 'Re-open an ended show.'],
@@ -148,6 +145,6 @@ const OP_TOOLS = {
   tfd_return_undo: ['change', 'Undo a return.'],
 };
 // functions the website no longer calls (kept in the database for old data / old screens); the operator doesn't use them
-const OP_SKIP = ['tfd_alert_dismiss', 'tfd_bc_add', 'tfd_bc_cancel', 'tfd_bc_open', 'tfd_bc_pick', 'tfd_bc_remove', 'tfd_can_pack', 'tfd_is_admin', 'tfd_ledger', 'tfd_ledger_save',
+const OP_SKIP = ['tfd_alert_dismiss', 'tfd_bc_add', 'tfd_bc_cancel', 'tfd_bc_open', 'tfd_bc_pick', 'tfd_bc_remove', 'tfd_can_pack', 'tfd_is_admin', 'tfd_ledger', 'tfd_ledger_save', 'tfd_list_delete', 'tfd_list_save', 'tfd_lists',
   'tfd_lot_photo_add', 'tfd_receipt_discard', 'tfd_set_on_stage', 'tfd_show_cancel', 'tfd_show_on_air', 'tfd_show_pause', 'tfd_show_shifts_save', 'tfd_show_start'];
 if (typeof module !== 'undefined') module.exports = { OP_TOOLS, OP_SKIP };

@@ -58,6 +58,17 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); log('ok - ' + m)
   await page.fill('[data-pb="tiktok"]', '0'); await page.click('[data-pbs]'); await page.waitForFunction(() => document.querySelector('[data-pbe]').textContent.includes('holding 1')); ok(true, 'held unit refused');
   await page.click('[data-pball="whatnot"]'); ok(await page.inputValue('[data-pb="whatnot"]') === '3' && await page.inputValue('[data-pb="tiktok"]') === '1', '"All on Whatnot" leaves the held unit on TikTok');
   await page.click('[data-pbs]'); await until('100003', '3/1/0'); ok(true, 'the other 3 moved');
+  // no lists anywhere: what's assigned to a platform decides what its shows can run
+  ok(!(await page.locator('#main a, #main button', { hasText: /^Lists$/ }).count()) && !(await page.locator('#exl').count()), 'Inventory has no Lists tab or list picker');
+  await page.click('.modal [data-close]').catch(() => {});
+  await page.click('#exw'); await page.waitForSelector('#xg');
+  ok((await page.textContent('.modal')).includes('3 SKU(s), 7 unit(s) from Whatnot inventory'), 'Whatnot export = the units on Whatnot (3 + 1 + 3)'); await page.click('.modal [data-close]');
+  await page.evaluate(() => rpc('tfd_split_set', { p_sku: '100001', p_whatnot: 3, p_tiktok: 0, p_reason: null }));
+  await page.goto(BASE + '/#shows/new'); await page.waitForSelector('#smode');
+  ok(!(await page.locator('#li').count()) && !/\blists?\b/i.test((await page.textContent('#smode ~ *')) || ''), 'New show does not ask for a list'); await shot('new-show');
+  await page.goto(BASE + '/#shows'); await page.waitForSelector('[data-show]'); await page.click('[data-show] b'); await page.waitForSelector('#scan');
+  await page.fill('#scan', '100001'); await page.press('#scan', 'Enter'); await page.waitForFunction(() => document.querySelector('#main').textContent.includes('None left in the TikTok inventory'));
+  ok(true, 'a product with nothing on TikTok (3 Whatnot, 3 Unassigned) is refused on a TikTok show');
   ok(errs.length === 0, 'no page errors ' + errs.join(' | '));
   log('SKUPLAT E2E PASSED'); await browser.close(); process.exit(0);
 })().catch(e => { log(e.message); process.exit(1); });
