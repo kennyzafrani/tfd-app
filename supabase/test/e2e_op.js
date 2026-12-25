@@ -114,7 +114,7 @@ const lastCall = async () => (await fetch(BASE + '/sb/functions/v1/_last')).json
   ok(vend.rows[0].brand === 'Testbrand' && vend.rows[0].upc === '700000000011' && vend.rows[0].unit_cost === 30.46 && vend.rows[0].invoiced_qty === 2 && vend.rows[0].received_qty === 2, 'Barcode / Nome brand / PRICE / QUANTITY understood; one quantity = invoiced and received');
   ok(vend.rows[0].model === 'TB 0018' && vend.rows[0].color_code === 'FWM' && vend.rows[0].lens_size === '49' && vend.rows[1].model === 'OB1076-N' && vend.rows[2].lens_size === '70', 'description split into model / color / size where it fits exactly');
   ok(vend.rows[4].model === 'CLC CLIP-ON CLX14CC99PLA0011045 00 00 000' && vend.split.left.length === 1, 'a description that doesn\'t fit is left whole for the AI');
-  ok(vend.dups.length === 1 && vend.dups[0].join() === '2,3', 'two rows that are the same product are flagged');
+  ok(vend.dups.length === 1 && vend.dups[0][0] === 2 && vend.dups[0][1] === 3 && vend.rows[3].color_code === '50F-0042' && vend.rows[2].color_code === '50F', 'same product, different barcode: second one\'s color code gets the last 4 barcode digits (Kenny\'s rule)');
   ok(vend.extra.includes('COO') && vend.extra.includes('TYPE') && vend.extra.includes('DESCRIPTION (as on the file)'), 'the file\'s other columns are kept for the AI');
 
   // receiving from files attached in the chat → the receiving window → draft lot → the operator hears about it

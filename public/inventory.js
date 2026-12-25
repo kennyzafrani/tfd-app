@@ -380,6 +380,9 @@ function aiSheet(text) {
   // duplicates the app can't confirm as two SKUs: same brand + model + color + size on two rows
   const idk = o => [o.brand, o.model, o.color_code, o.lens_size].map(v => String(v ?? '').trim().toLowerCase()).join('|'), byId = new Map(), dups = [];
   rows.forEach((o, i) => { if (!o.model) return; const k = idk(o); if (byId.has(k)) dups.push([byId.get(k), i]); else byId.set(k, i); });
+  // Kenny's rule (Dec 25): same model, color and size with different barcodes = separate SKUs; the second one's color code gets the
+  // last 4 digits of its barcode (e.g. 807 → 807-7243). Same barcode too = a real duplicate: left alone for the admin to decide.
+  dups.forEach(p => { const a = rows[p[0]], o = rows[p[1]]; if (o.upc && o.upc !== a.upc && o.upc.length >= 4) { p.push(o.color_code); o.color_code = (o.color_code ? o.color_code + '-' : '') + o.upc.slice(-4); } });
   return { rows, bad, cols: cols.filter(f => !['supplier', 'invoice_no', 'date'].includes(f)), skipped, meta, totals, split, dups, extra: [...new Set(rows.flatMap(o => Object.keys(o._x || {})))] };
 }
 const q1note = sh => sh.cols.includes('invoiced_qty') && sh.cols.includes('received_qty') && sh.rows.every(r => r.invoiced_qty === r.received_qty) ? 'The file has one quantity per item: it is both invoiced and received.' : '';
@@ -497,15 +500,16 @@ function aiReceive(typed, preset) {   // preset {files, text}: opened by the AI 
           const value = sh.rows.reduce((a, r) => a + (r.received_qty || 0) * (r.unit_cost || 0), 0);
           const tot = (sh.totals || []).map(t => `line ${t.line} (${t.raw})`).join('; ');
           const totQty = (sh.totals || []).map(t => t.qty).find(v => v != null);
-          const sp = sh.split || { done: 0, left: [] }, dups = (sh.dups || []).map(([a, b]) => `#${first + a} and #${first + b}`);
+          const sp = sh.split || { done: 0, left: [] }, fixed = (sh.dups || []).filter(p => p.length > 2).map(([a, b]) => `#${first + b} (twin of #${first + a}, now ${sh.rows[b].color_code})`), same = (sh.dups || []).filter(p => p.length === 2).map(([a, b]) => `#${first + a} and #${first + b}`), dups = [...fixed, ...same];
           appNotes.push(`[App] I loaded ${f.name} myself, exactly as it is: it is now rows #${first}–#${st.next - 1} (${sh.rows.length} rows, ${u} units, ${usd(value)} at unit cost), shown in the attached copy with their # numbers. Don't add these rows again; change them only as the admin asks, with set by row #.` +
             (q1note(sh) ? ' ' + q1note(sh) : '') +
             (ex.length ? ` Columns marked "file:" are the file's other columns, as they are on the file (not loaded into lot fields).` : '') +
             (tot ? ` I left out the totals line at the bottom: ${tot}.${totQty != null ? (totQty === u ? ' Its unit total matches the rows.' : ` Its unit total ${totQty} does NOT match the rows (${u}): tell the admin.`) : ''}` : '') +
             (sp.done ? ` I split the description into model, color code and lens size on ${sp.done} rows that fit "[brand code] [type] model color lens bridge temple" exactly (lens 00 left blank). ${sp.left.length ? `${sp.left.length} rows didn't fit; their model still holds the whole description: split them only where it's clear, else ask.` : 'Every row fit.'}` : '') +
-            (dups.length ? ` These rows have the same brand, model, color and size (the app can't confirm them as two SKUs): ${dups.join(', ')}. Ask the admin what to do; never merge or change them on your own.` : '') +
+            (fixed.length ? ` Same brand, model, color and size but different barcodes (kept as separate SKUs, the admin's rule): I added the last 4 barcode digits to the second one's color code on ${fixed.join(', ')}. Tell the admin.` : '') +
+            (same.length ? ` These rows look like the very same product twice (same barcode too): ${same.join(', ')}. Ask the admin what to do; never merge or change them on your own.` : '') +
             (sh.bad.length ? ` Values I couldn't read (left blank, flagged on the row): ${sh.bad.slice(0, 30).join(' | ')}${sh.bad.length > 30 ? ` and ${sh.bad.length - 30} more` : ''}.` : ''));
-          bubble('app', esc(`Loaded ${f.name}: ${sh.rows.length} rows, ${u} units, ${usd(value)}${tot ? `. Totals line left out${totQty != null ? (totQty === u ? ' (units match)' : ` (says ${totQty} units: different!)`) : ''}` : ''}${sp.done ? `. Description split on ${sp.done} rows${sp.left.length ? `, ${sp.left.length} left for the AI` : ''}` : ''}${dups.length ? `. ${dups.length} duplicate pair(s)` : ''}${sh.bad.length ? `. ${sh.bad.length} value(s) to check` : ''}.`)); bubbles++;
+          bubble('app', esc(`Loaded ${f.name}: ${sh.rows.length} rows, ${u} units, ${usd(value)}${tot ? `. Totals line left out${totQty != null ? (totQty === u ? ' (units match)' : ` (says ${totQty} units: different!)`) : ''}` : ''}${sp.done ? `. Description split on ${sp.done} rows${sp.left.length ? `, ${sp.left.length} left for the AI` : ''}` : ''}${fixed.length ? `. ${fixed.length} same-product pair(s) with different barcodes kept apart (color code + last 4 barcode digits)` : ''}${same.length ? `. ${same.length} exact duplicate(s) to check` : ''}${sh.bad.length ? `. ${sh.bad.length} value(s) to check` : ''}.`)); bubbles++;
         }
         files.push(x);
       }
