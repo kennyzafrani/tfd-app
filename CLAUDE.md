@@ -41,6 +41,7 @@ and developer: builds the app AND does the admin work in it.
 - **Returns** = full refunds; the platform gives its fee back; returns **never** change commission or pay.
 - Cancellations settle when a show is finalized. Shipping/packaging excluded from show profit (tracked separately).
 - Money is stored in **cents**, rates in **basis points**, times shown in **Eastern**.
+- On screen, money and counts get thousands commas (Kenny, Dec 25): use `money()` / `n0()` (and `logTxt()` for sentences the database wrote). Never on SKUs, UPCs, order or invoice #s, input boxes, CSVs or anything sent to the database.
 
 **Terms:** Order = one unit sold. Package = everything one buyer gets from one show under one tracking #.
 Part = batch within a show (Part 1, Part 2…), pull #s restart at 1 each Part. Lot = one inventory shipment

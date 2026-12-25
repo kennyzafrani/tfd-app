@@ -98,6 +98,15 @@ const psql = q => require('child_process').execFileSync('psql', ['-h', '/home/po
   await page.waitForFunction(() => document.querySelector('#main').textContent.includes('Undid setting change'));
   ok((await setRow.textContent()).includes('Undone'), 'entry marked undone');
 
+  // big numbers have commas; SKUs don't; number boxes and exports stay plain
+  ok(await page.evaluate(() => [money(123456789), money(-1000000), money(99999), n0(1000), n0(100000), n0(999), logTxt('SKU 100123 units'), logTxt('1200 unit(s) at $45678.90')].join('|'))
+    === '$1,234,567.89|−$10,000.00|$999.99|1,000|100,000|999|SKU 100123 units|1,200 unit(s) at $45,678.90', 'comma rules');
+  await page.evaluate(() => { location.hash = '#inventory/stock'; }); await page.waitForSelector('#stbl tr[data-sku]');
+  const stockTxt = await page.textContent('#main'), tot = await page.evaluate(() => rpc('tfd_stock').then(s => [s.length, s.reduce((a, x) => a + x.on_hand, 0)]));
+  ok(tot.every(x => x > 999 && stockTxt.includes(x.toLocaleString('en-US'))), 'Stock header has commas: ' + tot.join(', '));
+  ok(/^\d{6}$/.test(await page.locator('#stbl tr[data-sku] td').first().textContent()), 'SKU has no comma');
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/stock_commas.png' });
+
   ok(!errs.length, 'no page errors: ' + errs.join(' | '));
   fs.unlinkSync(csv);
   await browser.close();

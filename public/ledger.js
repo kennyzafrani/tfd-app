@@ -240,7 +240,7 @@ function ledImport() {
     if (credits) skippedNote.push(`${credits} Whatnot credit line(s) (Reward / Ads credit) left out: they aren't real money.`);
     if (processing) skippedNote.push(`${processing} line(s) still "Processing" at Whatnot left out: import again once they're completed.`);
     const inn = built.filter(r => r.amount_cents > 0).reduce((s, r) => s + r.amount_cents, 0), out = built.filter(r => r.amount_cents < 0).reduce((s, r) => s - r.amount_cents, 0);
-    q('#iprev').innerHTML = `<p class="small"><b>${built.length}</b> line(s): <span style="color:var(--ok)">+${money(inn)}</span> in, −${money(out)} out.${skippedNote.map(s => '<br><span class="muted">' + esc(s) + '</span>').join('')}</p>
+    q('#iprev').innerHTML = `<p class="small"><b>${n0(built.length)}</b> line(s): <span style="color:var(--ok)">+${money(inn)}</span> in, −${money(out)} out.${skippedNote.map(s => '<br><span class="muted">' + esc(s) + '</span>').join('')}</p>
       ${errs.length ? `<div class="note bad small">${errs.slice(0, 5).map(esc).join('<br>')}${errs.length > 5 ? `<br>…and ${errs.length - 5} more` : ''}</div>` : ''}
       <div style="max-height:240px;overflow:auto"><table><tr><th>Date</th><th>What</th><th style="text-align:right">Amount</th></tr>${built.slice(0, 12).map(r =>
         `<tr><td>${ledDate(r.date)}</td><td class="small">${esc(r.description)}${r.category ? ` <span class="tag">${esc(r.category)}</span>` : ''}${r.transfer_to ? ' <span class="tag">Transfer → Bank</span>' : ''}</td>
@@ -271,7 +271,7 @@ function ledImport() {
       q('#igo').disabled = true;
       const r = await rpc('tfd_ledger_import', { p_account: Number(q('#iac').value), p_file: (q('#ifile').files[0] || {}).name || null, p_rows: built });
       m.remove();
-      toast(`${r.added} added · ${r.skipped} already there${r.review ? ` · ${r.review} need review` : ''}${r.paired ? ` · ${r.paired} transfer(s) matched` : ''}`);
+      toast(`${n0(r.added)} added · ${n0(r.skipped)} already there${r.review ? ` · ${n0(r.review)} need review` : ''}${r.paired ? ` · ${r.paired} transfer(s) matched` : ''}`);
       if (stillOn('ledger')) renderLedger();
     } catch (x) { q('#ierr').textContent = x.message; q('#igo').disabled = false; }
   };
@@ -297,7 +297,7 @@ async function ledRules() {
     try { const xf = q('#rc').value === '__x';
       const r = await rpc('tfd_ledger_rule_save', { p_id: null, p_match: q('#rm').value, p_account: q('#ra').value ? Number(q('#ra').value) : null, p_tag: q('#rt').value,
         p_category: xf ? null : q('#rc').value || null, p_transfer_account: xf ? Number(q('#rx').value) : null });
-      m.remove(); toast(`Rule added${r.applied ? `, ${r.applied} line(s) sorted` : ''}`); if (stillOn('ledger')) renderLedger(); ledRules();
+      m.remove(); toast(`Rule added${r.applied ? `, ${n0(r.applied)} line(s) sorted` : ''}`); if (stillOn('ledger')) renderLedger(); ledRules();
     } catch (x) { q('#rerr').textContent = x.message; }
   };
   m.querySelectorAll('[data-rd]').forEach(b => b.onclick = async () => {

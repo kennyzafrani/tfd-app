@@ -43,8 +43,8 @@ async function fulfillmentAdmin(main) {
   main.innerHTML = `<div class="head"><div><h1>Fulfillment</h1><p class="muted small">Every package from finalized shows that isn't packed yet, oldest first.</p></div>
       <div class="row wrap"><a class="btn" href="#fulfillment/picklist">Pick list</a><a class="btn" href="#fulfillment/cards">Scanner cards</a><a class="btn primary" href="#fulfillment/pack">Pack</a></div></div>
     <div class="grid stats">
-      <div class="panel"><div class="muted small">Packages left</div><b class="big" style="${q.packages.length ? '' : 'color:var(--ok)'}">${q.packages.length}</b>${q.packages.length ? '' : '<div class="small">Zero pending ✓</div>'}</div>
-      <div class="panel"><div class="muted small">Problems</div><b class="big" style="${problems.length ? 'color:var(--bad)' : ''}">${problems.length}</b></div>
+      <div class="panel"><div class="muted small">Packages left</div><b class="big" style="${q.packages.length ? '' : 'color:var(--ok)'}">${n0(q.packages.length)}</b>${q.packages.length ? '' : '<div class="small">Zero pending ✓</div>'}</div>
+      <div class="panel"><div class="muted small">Problems</div><b class="big" style="${problems.length ? 'color:var(--bad)' : ''}">${n0(problems.length)}</b></div>
       <div class="panel"><div class="muted small">Packed today</div><b class="big">${q.packed_today}</b></div>
       <div class="panel"><div class="muted small">Packing now</div><b class="big">${q.clocked_in.length}</b><div class="muted small">${q.clocked_in.map(c => `${esc(c.name)} since ${new Date(c.since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`).join(', ')}</div></div>
       <div class="panel"><div class="muted small">Photo storage</div><b class="big">${mb} MB</b><div class="muted small">${st.photos} photo(s), kept ${st.retention_days} days</div></div></div>
@@ -64,14 +64,14 @@ async function fulfillmentAdmin(main) {
   $('#lgo').onclick = () => find($('#lq').value);
   $('#lq').onkeydown = e => { if (e.key === 'Enter') find($('#lq').value); };
   const sel = () => [...main.querySelectorAll('.bsel:checked')].map(c => Number(c.value));
-  const upd = () => { const n = sel().length; $('#bulk').disabled = !n; $('#bulk').textContent = n ? `Mark ${n} packed` : 'Mark packed'; if ($('#selall')) $('#selall').checked = n && n === main.querySelectorAll('.bsel').length; };
+  const upd = () => { const n = sel().length; $('#bulk').disabled = !n; $('#bulk').textContent = n ? `Mark ${n0(n)} packed` : 'Mark packed'; if ($('#selall')) $('#selall').checked = n && n === main.querySelectorAll('.bsel').length; };
   main.querySelectorAll('.bsel').forEach(c => c.onchange = upd);
   if ($('#selall')) $('#selall').onchange = () => { main.querySelectorAll('.bsel').forEach(c => c.checked = $('#selall').checked); upd(); };
   $('#bulk').onclick = () => {
     const ids = sel(); if (!ids.length) return;
-    const m = modal(`<h2>Mark ${ids.length} package(s) packed?</h2><p>They leave the queue as packed by you, with no item scans or photo. Each one is logged, and you can unpack any of them later from Find a package.</p>
-      <div class="err" id="be"></div><div class="actions"><button class="btn primary" id="by">Mark ${ids.length} packed</button></div>`);
-    m.querySelector('#by').onclick = async () => { try { const r = await rpc('tfd_pack_bulk', { p_ids: ids }); m.remove(); toast(`${r.packed} package(s) marked packed`); renderFulfillment(); } catch (e) { m.querySelector('#be').textContent = e.message; } };
+    const m = modal(`<h2>Mark ${n0(ids.length)} package(s) packed?</h2><p>They leave the queue as packed by you, with no item scans or photo. Each one is logged, and you can unpack any of them later from Find a package.</p>
+      <div class="err" id="be"></div><div class="actions"><button class="btn primary" id="by">Mark ${n0(ids.length)} packed</button></div>`);
+    m.querySelector('#by').onclick = async () => { try { const r = await rpc('tfd_pack_bulk', { p_ids: ids }); m.remove(); toast(`${n0(r.packed)} package(s) marked packed`); renderFulfillment(); } catch (e) { m.querySelector('#be').textContent = e.message; } };
   };
   main.querySelectorAll('[data-pk]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-stop]')) return; $('#lq').value = tr.dataset.pk; find(tr.dataset.pk); $('#lq').scrollIntoView({ behavior: 'smooth' }); });
   main.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => {
@@ -110,9 +110,9 @@ async function pickListPage(main) {
   if (!stillOn('fulfillment')) return;
   const total = rows.reduce((a, r) => a + r.need, 0);
   main.innerHTML = `<div class="head noprint"><div><a href="#fulfillment" class="small">← Fulfillment</a><h1>Pick list</h1></div><div class="row"><button class="btn primary" id="pp">Print</button></div></div>
-    <div class="panel printable"><h2 style="margin-top:0">Pick list · ${new Date().toLocaleString()}</h2><p>${total} unit(s), ${rows.length} SKU(s), sorted by bin.</p>
+    <div class="panel printable"><h2 style="margin-top:0">Pick list · ${new Date().toLocaleString()}</h2><p>${n0(total)} unit(s), ${n0(rows.length)} SKU(s), sorted by bin.</p>
     <table><tr><th>✓</th><th>Qty</th><th>SKU</th><th>Product</th><th>Bin</th><th>Note</th></tr>
-    ${rows.map(r => `<tr><td>☐</td><td><b>${r.need}</b></td><td class="mono">${r.sku}</td><td>${esc([r.brand, r.model].filter(Boolean).join(' '))} <span class="muted">${esc(r.color || '')}</span><div class="small">${esc(r.name || '')}</div></td>
+    ${rows.map(r => `<tr><td>☐</td><td><b>${n0(r.need)}</b></td><td class="mono">${r.sku}</td><td>${esc([r.brand, r.model].filter(Boolean).join(' '))} <span class="muted">${esc(r.color || '')}</span><div class="small">${esc(r.name || '')}</div></td>
       <td><b>${esc(r.bin || '—')}</b></td><td class="small">${r.stage_note ? '<b>Last one is the stage sample: grab it from the table</b>' : r.on_stage ? 'Sample is on the stage table' : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing to pick.</td></tr>'}</table></div>`;
   $('#pp').onclick = () => window.print();
 }
@@ -150,7 +150,7 @@ async function packStation(main) {
   const draw = () => {
     const q = loadPQ();
     $('#left').textContent = P.data.packages.filter(p => p.status !== 'packed').length;
-    const sy = $('#sync'); sy.textContent = P.sync === 'off' ? `Offline · ${q.length} waiting` : q.length ? `Saving ${q.length}…` : 'All saved'; sy.className = 'pill ' + (P.sync === 'off' ? 'bad' : q.length ? 'warn' : 'ok');
+    const sy = $('#sync'); sy.textContent = P.sync === 'off' ? `Offline · ${n0(q.length)} waiting` : q.length ? `Saving ${n0(q.length)}…` : 'All saved'; sy.className = 'pill ' + (P.sync === 'off' ? 'bad' : q.length ? 'warn' : 'ok');
     const ci = P.data.clock_in;
     $('#clk').textContent = ci ? `Clocked in ${new Date(ci).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Not clocked in';
     $('#cout').textContent = ci ? 'Clock out' : 'Clock in'; $('#cout').className = 'btn sm' + (ci ? '' : ' primary');

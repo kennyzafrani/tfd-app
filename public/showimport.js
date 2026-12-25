@@ -100,7 +100,7 @@ async function showReview(s) {
       try {
         let path = null; try { path = await uploadShowFile(s.id, f); } catch (e) { if (!confirm(e.message + '\n\nImport anyway without keeping the original file?')) throw e; }
         const r = await rpc('tfd_show_import', { p_show: s.id, p_file_name: f.name, p_file_path: path, p_rows: rows });
-        toast(`${r.matched} order(s) matched`); renderShows();
+        toast(`${n0(r.matched)} order(s) matched`); renderShows();
       } catch (e) { $('#ce').textContent = e.message; $('#cgo').disabled = false; $('#cgo').textContent = 'Import & match'; }
     };
     return;
@@ -112,15 +112,15 @@ async function showReview(s) {
   const mins = o => o.placed_at && o.scanned_at ? Math.round((new Date(o.scanned_at) - new Date(o.placed_at)) / 60000) : null;
   let tab = attn.length && !done ? 'attn' : 'matched';
   imp.innerHTML = `<div class="panel"><div class="head"><div><h2 style="margin:0">Step 1 · CSV ${done ? '' : '<span class="tag ok">imported</span>'}</h2>
-      <p class="muted small" style="margin:4px 0 0">${esc(r.import.file_name)} · ${T.rows} row(s) · by ${esc(r.import.by)} ${when(r.import.at)}</p></div>
+      <p class="muted small" style="margin:4px 0 0">${esc(r.import.file_name)} · ${n0(T.rows)} row(s) · by ${esc(r.import.by)} ${when(r.import.at)}</p></div>
       <div class="row">${r.import.file_path ? '<button class="btn sm" id="cof">Original file</button>' : ''}${done ? '' : '<button class="btn sm danger" id="crm">Remove CSV</button>'}</div></div>
     <div class="grid stats">
-      <div class="panel"><div class="muted small">Matched</div><b class="big">${T.units}</b></div>
-      <div class="panel"><div class="muted small">Need a match</div><b class="big" style="${T.needs_match ? 'color:var(--bad)' : ''}">${T.needs_match}</b></div>
-      <div class="panel"><div class="muted small">Left out</div><b class="big">${T.ignored}</b></div>
-      <div class="panel"><div class="muted small">Failed / cancelled</div><b class="big">${T.failed}</b></div>
-      <div class="panel"><div class="muted small">Pulls with no order</div><b class="big">${r.released.length}</b></div></div>
-    <div class="seg" id="otab" style="margin:8px 0">${[['attn', `Needs attention (${attn.length})`], ['matched', `Matched (${T.units})`], ['floor', `Below floor (${T.below_floor})`], ['near', `Near floor (${T.near_floor})`], ['ignored', `Left out (${T.ignored})`], ['failed', `Failed (${T.failed})`], ['released', `No order (${r.released.length})`]]
+      <div class="panel"><div class="muted small">Matched</div><b class="big">${n0(T.units)}</b></div>
+      <div class="panel"><div class="muted small">Need a match</div><b class="big" style="${T.needs_match ? 'color:var(--bad)' : ''}">${n0(T.needs_match)}</b></div>
+      <div class="panel"><div class="muted small">Left out</div><b class="big">${n0(T.ignored)}</b></div>
+      <div class="panel"><div class="muted small">Failed / cancelled</div><b class="big">${n0(T.failed)}</b></div>
+      <div class="panel"><div class="muted small">Pulls with no order</div><b class="big">${n0(r.released.length)}</b></div></div>
+    <div class="seg" id="otab" style="margin:8px 0">${[['attn', `Needs attention (${n0(attn.length)})`], ['matched', `Matched (${n0(T.units)})`], ['floor', `Below floor (${n0(T.below_floor)})`], ['near', `Near floor (${n0(T.near_floor)})`], ['ignored', `Left out (${n0(T.ignored)})`], ['failed', `Failed (${n0(T.failed)})`], ['released', `No order (${n0(r.released.length)})`]]
       .map(([k, l]) => `<button data-v="${k}">${l}</button>`).join('')}</div>
     <div id="olist" style="overflow-x:auto"></div></div>
   <div class="panel"><h2>Money ${done ? '<span class="tag ok">final</span>' : '<span class="muted small">(cost is an estimate until finalize)</span>'}</h2>
@@ -212,16 +212,16 @@ async function showReview(s) {
   // ---- Step 3
   const bl = r.blockers || [];
   fin.innerHTML = done ? `<div class="panel"><h2>Step 3 · Finalized <span class="tag ok">locked</span></h2>
-      <p>Finalized by ${esc(r.finalized_by)} ${when(r.finalized_at)}. Fees, pay and pulls are locked and ${T.units} unit(s) came out of inventory.</p>
+      <p>Finalized by ${esc(r.finalized_by)} ${when(r.finalized_at)}. Fees, pay and pulls are locked and ${n0(T.units)} unit(s) came out of inventory.</p>
       <button class="btn danger" id="unf">Unfinalize</button></div>`
     : `<div class="panel"><h2>Step 3 · Finalize</h2>
       ${bl.length ? `<div class="note bad"><b>Fix these first:</b><ul style="margin:6px 0 0">${bl.map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>` : '<p class="muted">Everything is matched.</p>'}
-      ${T.below_floor || T.near_floor ? `<p class="note warn small">${T.below_floor} sale(s) below floor, ${T.near_floor} within ${r.near_floor_bp / 100}% above it (see the tabs). Info only.</p>` : ''}
+      ${T.below_floor || T.near_floor ? `<p class="note warn small">${n0(T.below_floor)} sale(s) below floor, ${n0(T.near_floor)} within ${r.near_floor_bp / 100}% above it (see the tabs). Info only.</p>` : ''}
       <button class="btn primary" id="fz" ${bl.length ? 'disabled' : ''}>Finalize show</button></div>`;
   if ($('#fz')) $('#fz').onclick = () => {
     const payTot = r.pay.reduce((a, p) => a + p.hourly_pay_cents + p.commission_cents, 0);
     const m = modal(`<h2>Finalize ${esc(s.label)}?</h2><ul>
-        <li><b>${T.units}</b> unit(s) come out of inventory (est. cost ${money((T.cost_cents || 0) + (T.giveaway_cost_cents || 0))}, oldest stock first).</li>
+        <li><b>${n0(T.units)}</b> unit(s) come out of inventory (est. cost ${money((T.cost_cents || 0) + (T.giveaway_cost_cents || 0))}, oldest stock first).</li>
         <li>Fee locks at <b>${feeTxt(r.fees)}</b>. Later Settings changes never touch this show.</li>
         <li>Pay locks at <b>${money(payTot)}</b> (${r.pay.map(p => `${esc(p.name)} ${money(p.hourly_pay_cents + p.commission_cents)}`).join(', ')}).</li>
         <li>Sales ${money(T.sales_cents)}, item profit ${money(T.profit_cents)}, ad spend ${money(r.ad_spend_cents)}.</li>
@@ -232,7 +232,7 @@ async function showReview(s) {
     m.querySelector('#fy').onclick = async () => { m.querySelector('#fy').disabled = true; try { await rpc('tfd_show_finalize', { p_show: s.id }); m.remove(); toast('Show finalized'); renderShows(); } catch (e) { m.querySelector('#fe').textContent = e.message; m.querySelector('#fy').disabled = false; } };
   };
   if ($('#unf')) $('#unf').onclick = () => {
-    const m = modal(`<h2>Unfinalize ${esc(s.label)}?</h2><p>The ${T.units} unit(s) go back into inventory (to the same cost layers), and fees and pay are no longer locked. The show goes back to the review step.</p>
+    const m = modal(`<h2>Unfinalize ${esc(s.label)}?</h2><p>The ${n0(T.units)} unit(s) go back into inventory (to the same cost layers), and fees and pay are no longer locked. The show goes back to the review step.</p>
       <label class="f">Reason<input id="ur" class="inp" placeholder="e.g. wrong price on an order"></label><div class="err" id="ue"></div>
       <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn danger" id="uy">Yes, unfinalize</button></div>`);
     m.querySelector('#uy').onclick = async () => { try { await rpc('tfd_show_unfinalize', { p_show: s.id, p_reason: m.querySelector('#ur').value }); m.remove(); toast('Unfinalized'); renderShows(); } catch (e) { m.querySelector('#ue').textContent = e.message; } };

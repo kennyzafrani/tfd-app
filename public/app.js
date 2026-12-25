@@ -3,7 +3,11 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const stillOn = tab => { const h = location.hash.slice(1).split('/')[0]; return !h || h === tab; };   // a page that finished loading after you clicked away doesn't draw
-const money = c => c === null || c === undefined || Number.isNaN(Number(c)) ? '—' : (Number(c) < 0 ? '−$' : '$') + Math.abs(Number(c) / 100).toFixed(2);
+const comma = s => String(s).replace(/^(\D*)(\d+)/, (_, a, d) => a + d.replace(/\B(?=(\d{3})+$)/g, ','));   // 1234567.5 → 1,234,567.5 (screens only: never in inputs, CSVs or anything sent to the database)
+const n0 = v => v === null || v === undefined ? '' : comma(v);   // counts; SKUs, UPCs, invoice/order #s never go through this
+const logTxt = s => String(s ?? '').replace(/\$\d{4,}/g, comma).replace(/^\d{4,5}(?= [a-z])/, comma)   // sentences written by the database: money and unit counts only
+  .replace(/(^|[^\w#.,-])(\d{4,})(?= (?:smaller changes?|units?|unit\(s\)|products?|product\(s\)|rows?|row\(s\)|SKUs|SKU\(s\))(?!\w))/g, (m, a, d, at, all) => /(SKU|UPC|order|invoice) ?$/i.test(all.slice(0, at) + a) ? m : a + comma(d));
+const money = c => c === null || c === undefined || Number.isNaN(Number(c)) ? '—' : (Number(c) < 0 ? '−$' : '$') + comma(Math.abs(Number(c) / 100).toFixed(2));
 const pct = b => b === null || b === undefined ? '—' : (b / 100) + '%';
 const when = iso => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -467,7 +471,7 @@ async function secCategoryWeights(box) {
     <table id="cwt"><tr><th>Category</th><th>Default weight</th><th>SKUs</th><th></th></tr>
     ${rows.map((r, i) => `<tr><td><b>${esc(r.category)}</b></td>
       <td><div class="affix"><input data-cw="${i}" type="number" step="0.01" min="0" style="width:90px" value="${r.weight_oz ?? ''}" placeholder="none"><span>oz</span></div></td>
-      <td class="small">${r.skus}${r.skus_no_weight ? ` <span style="color:var(--warn)">(${r.skus_no_weight} with no weight)</span>` : ''}</td>
+      <td class="small">${n0(r.skus)}${r.skus_no_weight ? ` <span style="color:var(--warn)">(${n0(r.skus_no_weight)} with no weight)</span>` : ''}</td>
       <td><button class="btn sm" data-cws="${i}">Save</button></td></tr>`).join('')}
     <tr><td><input id="cwn" class="inp" placeholder="New category" style="width:180px"></td>
       <td><div class="affix"><input id="cwv" type="number" step="0.01" min="0" style="width:90px" placeholder="oz"><span>oz</span></div></td><td></td>
@@ -477,9 +481,9 @@ async function secCategoryWeights(box) {
     const s = String(raw).trim(); const w = s === '' ? null : Number(s);
     if (w !== null && !(w > 0)) return toast('Weight must be more than 0 oz', true);
     let fill = false;
-    if (w !== null && noWeight > 0) fill = confirm(`${noWeight} SKU(s) in ${cat} have no weight. Give them ${w} oz too?`);
+    if (w !== null && noWeight > 0) fill = confirm(`${n0(noWeight)} SKU(s) in ${cat} have no weight. Give them ${w} oz too?`);
     try { const r = await rpc('tfd_category_weight_set', { p_category: cat, p_weight_oz: w, p_fill_blank: fill });
-      toast(r.unchanged ? 'No changes' : r.filled ? `Saved · ${r.filled} SKU(s) filled` : 'Saved'); secCategoryWeights(box); }
+      toast(r.unchanged ? 'No changes' : r.filled ? `Saved · ${n0(r.filled)} SKU(s) filled` : 'Saved'); secCategoryWeights(box); }
     catch (e) { toast(e.message, true); }
   };
   box.querySelectorAll('[data-cws]').forEach(b => b.onclick = () => { const r = rows[b.dataset.cws]; save(r.category, box.querySelector(`[data-cw="${b.dataset.cws}"]`).value, r.skus_no_weight); });
@@ -496,7 +500,7 @@ async function secValues(el) {
     <div class="row" style="margin-bottom:12px"><select id="vf" class="inp">${VALUE_FIELDS.map(([k, l]) => `<option value="${k}" ${k === S.valueField ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <input id="vq" class="inp" placeholder="Search values" style="flex:1;min-width:160px"></div>
     <table id="vt"></table></div>`;
-  const used = v => S.valueField === 'supplier' ? `${v.lots} lot(s)` : S.valueField === 'bin' ? `${v.skus} SKU(s)` : [v.skus ? v.skus + ' SKU(s)' : '', v.rows ? v.rows + ' lot row(s)' : ''].filter(Boolean).join(', ');
+  const used = v => S.valueField === 'supplier' ? `${n0(v.lots)} lot(s)` : S.valueField === 'bin' ? `${n0(v.skus)} SKU(s)` : [v.skus ? n0(v.skus) + ' SKU(s)' : '', v.rows ? n0(v.rows) + ' lot row(s)' : ''].filter(Boolean).join(', ');
   const draw = () => {
     const lc = $('#vq').value.trim().toLowerCase();
     $('#vt').innerHTML = `<tr><th>Value</th><th>Used in</th><th></th></tr>${vals.filter(v => !lc || v.value.toLowerCase().includes(lc)).map(v => `<tr><td><b>${esc(v.value)}</b></td><td class="small">${used(v)}</td>
@@ -512,7 +516,7 @@ async function secValues(el) {
       try {
         const r = await rpc('tfd_value_rename', { p_field: S.valueField, p_old: old, p_new: $('#vn').value, p_confirm: confirm });
         if (!confirm) {
-          const what = [r.skus ? r.skus + ' SKU(s)' : '', r.rows ? r.rows + ' lot row(s)' : '', r.lots ? r.lots + ' lot(s)' : ''].filter(Boolean).join(', ') || 'the bin';
+          const what = [r.skus ? n0(r.skus) + ' SKU(s)' : '', r.rows ? n0(r.rows) + ' lot row(s)' : '', r.lots ? n0(r.lots) + ' lot(s)' : ''].filter(Boolean).join(', ') || 'the bin';
           $('#vp').innerHTML = r.blocked ? `<div class="note bad">Can't do this: it would make SKUs identical (same brand, model, color, size): ${esc(r.blocked)}. Fix one of those SKUs in Stock first.</div>`
             : `<div class="note ${r.merge ? 'warn' : ''}">Will change ${what} from "${esc(old)}" to "${esc($('#vn').value.trim())}".${r.merge ? ' That value already exists, so the two will be merged into one.' : ''}</div>`;
           $('#vgo').classList.toggle('hidden', !!r.blocked);
@@ -581,8 +585,8 @@ async function renderActivity() {
     <div class="panel"><table><tr><th>When</th><th>Who</th><th>Tab</th><th>What changed</th><th></th></tr>
     ${d.groups.map((g, i) => `<tr><td class="small" style="white-space:nowrap">${when(g.at)}${g.n > 1 && when(g.from) !== when(g.at) ? `<div class="muted">since ${when(g.from)}</div>` : ''}</td>
       <td>${who(g)}</td><td class="small">${esc(g.tab)}</td>
-      <td>${esc(g.summary)}${notes(g)}${g.undone ? `<div class="small"><span class="tag off">${g.n > 1 ? `${g.undone} of ${g.n} undone` : `Undone (#${g.undone_by})`}</span></div>` : ''}
-        ${g.n > 1 ? `<div style="margin-top:4px"><button class="btn" data-more="${i}" aria-expanded="false">Show all ${g.n}</button></div>` : ''}</td>
+      <td>${esc(logTxt(g.summary))}${notes(g)}${g.undone ? `<div class="small"><span class="tag off">${g.n > 1 ? `${n0(g.undone)} of ${n0(g.n)} undone` : `Undone (#${g.undone_by})`}</span></div>` : ''}
+        ${g.n > 1 ? `<div style="margin-top:4px"><button class="btn" data-more="${i}" aria-expanded="false">Show all ${n0(g.n)}</button></div>` : ''}</td>
       <td>${g.undo_id ? `<button class="btn" data-undo="${g.undo_id}">Undo</button>` : ''}</td></tr>
       ${g.n > 1 ? `<tr data-det="${i}" hidden><td colspan="5"><div style="max-height:360px;overflow:auto"></div></td></tr>` : ''}`).join('') || '<tr><td colspan="5" class="muted">Nothing here yet.</td></tr>'}
     </table>${d.groups.length >= 500 ? '<p class="muted small">Showing the newest 500 lines. Use the filters to go further back.</p>' : ''}</div>`;
@@ -592,7 +596,7 @@ async function renderActivity() {
   $('#ax').onclick = () => { S.actQ = {}; renderActivity(); };
   const wireUndo = root => root.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => {
     const id = Number(b.dataset.undo);
-    const m = modal(`<h2>Undo this change?</h2><p>${esc(known[id])}</p><label class="f">Reason<input id="ur" class="inp"></label><div class="err" id="ue"></div>
+    const m = modal(`<h2>Undo this change?</h2><p>${esc(logTxt(known[id]))}</p><label class="f">Reason<input id="ur" class="inp"></label><div class="err" id="ue"></div>
       <div class="actions"><button class="btn primary" id="uy">Undo</button></div>`);
     m.querySelector('#uy').onclick = async () => {
       try { await rpc('tfd_undo', { p_id: id, p_reason: $('#ur').value, p_confirm: true }); m.remove(); toast('Undone'); renderActivity(); }
@@ -602,13 +606,13 @@ async function renderActivity() {
   wireUndo($('#main'));
   document.querySelectorAll('[data-more]').forEach(b => b.onclick = async () => {
     const g = d.groups[b.dataset.more], tr = document.querySelector(`[data-det="${b.dataset.more}"]`), box = tr.querySelector('div');
-    if (!tr.hidden) { tr.hidden = true; b.textContent = `Show all ${g.n}`; b.setAttribute('aria-expanded', 'false'); return; }
+    if (!tr.hidden) { tr.hidden = true; b.textContent = `Show all ${n0(g.n)}`; b.setAttribute('aria-expanded', 'false'); return; }
     if (!box.innerHTML) {
       try {
         const x = await rpc('tfd_activity', { p_filters: { ...flt, group: g.key } });
         x.rows.forEach(r => { known[r.id] = r.summary; });
         box.innerHTML = `<table>${x.rows.map(r => `<tr><td class="small" style="white-space:nowrap">${when(r.at)}</td>
-          <td class="small">${esc(r.summary)}${g.reason ? '' : notes(r)}${r.undone_by ? ` <span class="tag off">Undone (#${r.undone_by})</span>` : ''}</td>
+          <td class="small">${esc(logTxt(r.summary))}${g.reason ? '' : notes(r)}${r.undone_by ? ` <span class="tag off">Undone (#${r.undone_by})</span>` : ''}</td>
           <td>${r.can_undo ? `<button class="btn" data-undo="${r.id}">Undo</button>` : ''}</td></tr>`).join('')}</table>`;
         wireUndo(box);
       } catch (e) { toast(e.message, true); return; }
