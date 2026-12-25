@@ -65,6 +65,9 @@ that number only (never by time).
 - Live DB has **pg-safeupdate**: any `UPDATE`/`DELETE` needs a `WHERE` (use `where true` for all rows).
 - Platform stock (0018): `stock_alloc` ledger per SKU/platform; Unassigned = on_hand − Whatnot − TikTok.
   Shows have `stock_mode` 'platform' | 'all'. Helpers: `tfd_show_avail`, `tfd_bucket`, `tfd_held_on`.
+- **No inventory lists** (removed Dec 25, Kenny): a show runs what's assigned to its platform; to keep a product off, move it to
+  Unassigned. "All inventory" shows still run everything, Unassigned too. The `inv_lists` table and `tfd_list*` functions stay in the
+  database unused (always pass `p_list_id` null).
 - Product names are automatic: "Brand - Model (Color name, Size mm)" (0019).
 - Returns + Ledger (0021, 0032): `returns`, `ledger_entries` (in/out/track) per account with source tags; Cash = all accounts; Whatnot payouts are transfers.
 
