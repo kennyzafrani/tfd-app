@@ -178,11 +178,11 @@ async function invLots(el) {
       && (num(q.costMin, x => r.cost_cents >= x * 100) ?? true) && (num(q.costMax, x => r.cost_cents <= x * 100) ?? true) && (!q.status || r.status === q.status));
     $('#ltbl').innerHTML = `<tr><th><input type="checkbox" id="lall"></th><th>Lot name</th><th>Supplier</th><th>Invoice</th><th>Date</th><th>SKUs</th><th>Units</th><th>Cost</th><th>Photos</th><th>Status</th></tr>
       ${rows.map(r => `<tr data-r="${r.id}" class="click"><td data-cb><input type="checkbox" data-ls="${r.id}" ${lsel.has(r.id) ? 'checked' : ''} ${r.status === 'undone' ? 'disabled' : ''}></td><td><b>${esc(r.name)}</b></td><td>${esc(r.supplier || '—')}</td><td>${esc(r.invoice_no || '—')}</td><td style="white-space:nowrap">${esc(r.received_date)}</td>
-        <td>${r.skus}</td><td>${r.units}</td><td class="mono">${money(r.cost_cents)}</td><td>${r.photos || ''}</td>
-        <td>${r.status === 'draft' ? '<span class="tag">Draft</span>' : r.status === 'undone' ? '<span class="tag off">Undone</span>' : 'Confirmed'}${r.discrepancies ? ` <span class="tag off">${r.discrepancies} count diff</span>` : ''}${r.not_on_invoice ? ` <span class="tag off">${r.not_on_invoice} not on invoice</span>` : ''}${r.cost_pending ? ` <span class="tag off" style="color:var(--bad)">${r.cost_pending} cost pending</span>` : ''}</td></tr>`).join('')
+        <td>${n0(r.skus)}</td><td>${n0(r.units)}</td><td class="mono">${money(r.cost_cents)}</td><td>${r.photos || ''}</td>
+        <td>${r.status === 'draft' ? '<span class="tag">Draft</span>' : r.status === 'undone' ? '<span class="tag off">Undone</span>' : 'Confirmed'}${r.discrepancies ? ` <span class="tag off">${n0(r.discrepancies)} count diff</span>` : ''}${r.not_on_invoice ? ` <span class="tag off">${n0(r.not_on_invoice)} not on invoice</span>` : ''}${r.cost_pending ? ` <span class="tag off" style="color:var(--bad)">${n0(r.cost_pending)} cost pending</span>` : ''}</td></tr>`).join('')
         || `<tr><td colspan="10" class="muted">${rs.length ? 'No lots match.' : 'No lots yet. Click New lot.'}</td></tr>`}`;
     el.querySelectorAll('[data-r]').forEach(tr => tr.onclick = e => { if (e.target.closest('[data-cb]')) return; location.hash = '#inventory/lots/' + tr.dataset.r; });
-    const upd = () => { $('#ldel').disabled = !lsel.size; $('#ldel').textContent = lsel.size ? `Delete selected (${lsel.size})` : 'Delete selected'; };
+    const upd = () => { $('#ldel').disabled = !lsel.size; $('#ldel').textContent = lsel.size ? `Delete selected (${n0(lsel.size)})` : 'Delete selected'; };
     el.querySelectorAll('[data-ls]').forEach(cb => cb.onchange = () => { cb.checked ? lsel.add(Number(cb.dataset.ls)) : lsel.delete(Number(cb.dataset.ls)); upd(); });
     $('#lall').onchange = e => el.querySelectorAll('[data-ls]:not([disabled])').forEach(cb => { cb.checked = e.target.checked; cb.onchange(); });
     upd();
@@ -413,23 +413,23 @@ function lineFields(l) {
   const o = {}; LOT_COLS.forEach(([k]) => o[k] = l[k]); o.invoiced_qty = invFor(o);
   return { ...o, map_sku: l.map_sku, confirmed_new: l.confirmed_new, update_catalog: l.update_catalog };
 }
-const candText = c => `${esc(c.sku)} · ${esc(prodSub(c) || c.name || '')}${c.upc ? ' · UPC ' + esc(c.upc) : ''} · ${c.on_hand} on hand`;
+const candText = c => `${esc(c.sku)} · ${esc(prodSub(c) || c.name || '')}${c.upc ? ' · UPC ' + esc(c.upc) : ''} · ${n0(c.on_hand)} on hand`;
 
 function lotDeleteModal(lots, done) {
   const conf = lots.filter(l => l.status === 'confirmed');
-  const m = modal(`<h2>Delete ${lots.length === 1 ? 'this lot' : lots.length + ' lots'}?</h2><p>${lots.map(l => esc(l.name)).join(', ')}</p>
-    ${conf.length ? `<div class="note warn"><b>${conf.length}</b> of these ${conf.length === 1 ? 'is' : 'are'} confirmed: ${conf.reduce((a, l) => a + (l.units || 0), 0)} unit(s) come back out of stock first. Blocked if any of those units were sold or a show is holding them.</div>` : ''}
+  const m = modal(`<h2>Delete ${lots.length === 1 ? 'this lot' : n0(lots.length) + ' lots'}?</h2><p>${lots.map(l => esc(l.name)).join(', ')}</p>
+    ${conf.length ? `<div class="note warn"><b>${n0(conf.length)}</b> of these ${conf.length === 1 ? 'is' : 'are'} confirmed: ${n0(conf.reduce((a, l) => a + (l.units || 0), 0))} unit(s) come back out of stock first. Blocked if any of those units were sold or a show is holding them.</div>` : ''}
     <p class="muted small">Everything the lot brought in goes with it: products, UPCs, costs and platform moves. A product stays only if another confirmed lot or a sale also uses it. Deleted SKU numbers aren't reused. Deleted by mistake? Inventory → Versions can bring it back.</p>
     <label class="f">Reason<input id="lr" class="inp" placeholder="e.g. duplicate upload"></label><div class="err" id="le"></div>
     <div class="actions"><button class="btn danger" id="ly">Delete</button></div>`);
-  m.querySelector('#ly').onclick = async () => { try { const x = await rpc('tfd_lot_delete', { p_ids: lots.map(l => l.id), p_reason: m.querySelector('#lr').value }); m.remove(); toast(`Deleted ${x.deleted} lot(s)${x.products_removed ? ` and ${x.products_removed} product(s)` : ''}`); done(); } catch (e) { m.querySelector('#le').textContent = e.message; } };
+  m.querySelector('#ly').onclick = async () => { try { const x = await rpc('tfd_lot_delete', { p_ids: lots.map(l => l.id), p_reason: m.querySelector('#lr').value }); m.remove(); toast(`Deleted ${n0(x.deleted)} lot(s)${x.products_removed ? ` and ${n0(x.products_removed)} product(s)` : ''}`); done(); } catch (e) { m.querySelector('#le').textContent = e.message; } };
 }
 
 // enter the cost of a "not on invoice" row after the lot is confirmed (unblocks the SKU for shows)
 function lotCostModal(l, done) {
   const fix = !l.cost_pending;   // correcting a cost that was already entered
   const m = modal(`<h2>${fix ? 'Change cost' : 'Enter cost'}: row ${l.line_no}, SKU ${esc(l.result_sku)}</h2>
-    <p>${esc(l.name || [l.brand, l.model].filter(Boolean).join(' '))} · ${l.received_qty} unit(s), not on the invoice.${fix ? ` Now ${money(l.unit_cost_cents)} each.` : ''}</p>
+    <p>${esc(l.name || [l.brand, l.model].filter(Boolean).join(' '))} · ${n0(l.received_qty)} unit(s), not on the invoice.${fix ? ` Now ${money(l.unit_cost_cents)} each.` : ''}</p>
     <div class="grid"><label class="f">Unit cost $<input id="kc" class="inp" inputmode="decimal" placeholder="e.g. 42.00 (0 if not billed)"></label>
       <label class="f">${fix ? 'Reason (required)' : 'Note'}<input id="kr" class="inp" placeholder="${fix ? 'e.g. typo, invoice says 35.00' : 'e.g. billed on credit memo 1182'}"></label></div>
     <p class="muted small">${fix ? 'Only possible while none of these units has been sold or removed.' : 'Sets the cost for these units (FIFO) and lets the SKU be used in shows again.'}</p>
@@ -455,7 +455,7 @@ async function lotView(el, id) {
       <label class="f"><span>Invoice # ${req.has('invoice_no') ? '<span class="req">*</span>' : ''}</span><input id="hi" class="inp" value="${esc(r.invoice_no || '')}"></label>
       <label class="f"><span>Date received ${req.has('received_date') ? '<span class="req">*</span>' : ''}</span><input id="hd" class="inp" type="date" value="${esc(r.received_date)}" ${draft ? '' : 'disabled'}></label></div>
     <p class="muted small">${r.source_file ? `Imported from ${esc(r.source_file)} · ` : ''}Started by ${esc(r.created_by)}${r.confirmed_at ? ` · confirmed by ${esc(r.confirmed_by)} ${when(r.confirmed_at)}` : ''}</p></div>
-    <div class="panel"><div class="head"><div><h2 style="margin:0">SKUs <span class="muted small">(${r.lines.length} row${r.lines.length === 1 ? '' : 's'})</span></h2>
+    <div class="panel"><div class="head"><div><h2 style="margin:0">SKUs <span class="muted small">(${n0(r.lines.length)} row${r.lines.length === 1 ? '' : 's'})</span></h2>
         <div class="muted small">${draft ? 'Type straight into the grid. Scroll right for every field. <span class="req">*</span> = required. Red = needs fixing.' : 'Everything entered for this lot, as confirmed.'}</div></div>
       ${draft ? '<div class="row"><button class="btn hidden" id="matchall"></button><button class="btn" id="coled">Edit a column</button><button class="btn" id="addl">Add row</button></div>' : ''}</div>
       <div class="lotwrap"><table class="lot" id="lgrid"></table></div>
@@ -473,15 +473,15 @@ async function lotView(el, id) {
     $('#labels').onclick = () => printLabels(r.lines.filter(l => l.result_sku).map(l => ({ sku: l.result_sku, name: l.name || `${l.brand || ''} ${l.model || ''}`, qty: l.received_qty })));
     $('#lgrid').innerHTML = `<tr><th class="stk0">#</th><th class="stk1">SKU</th>${LOT_COLS.map(c => `<th>${c[1]}</th>`).join('')}<th>Lot image</th></tr>
       ${r.lines.map(l => `<tr><td class="stk0">${l.line_no}</td><td class="stk1">${l.result_sku ? `<a href="#" data-sku="${l.result_sku}" class="mono"><b>${l.result_sku}</b></a>` : '<span class="muted small">no SKU (0 received)</span>'}
-        ${l.not_on_invoice ? '<div class="small" style="color:var(--warn)">Not on invoice</div>' : l.received_qty !== null && l.invoiced_qty !== null && l.received_qty !== l.invoiced_qty ? `<div class="small" style="color:var(--bad)">${l.received_qty < l.invoiced_qty ? 'Short' : 'Over'} by ${Math.abs(l.received_qty - l.invoiced_qty)}</div>` : ''}
+        ${l.not_on_invoice ? '<div class="small" style="color:var(--warn)">Not on invoice</div>' : l.received_qty !== null && l.invoiced_qty !== null && l.received_qty !== l.invoiced_qty ? `<div class="small" style="color:var(--bad)">${l.received_qty < l.invoiced_qty ? 'Short' : 'Over'} by ${n0(Math.abs(l.received_qty - l.invoiced_qty))}</div>` : ''}
         ${l.cost_pending && l.result_sku ? `<div class="small" style="color:var(--bad)">Cost pending · not in shows</div>${S.state.me.role === 'admin' ? `<button class="btn sm primary" data-cost="${l.id}">Enter cost</button>` : ''}` : ''}${!l.cost_pending && l.not_on_invoice && l.result_sku && r.status === 'confirmed' && S.state.me.role === 'admin' ? `<button class="btn sm" data-cost="${l.id}">Change cost</button>` : ''}</td>
-        ${LOT_COLS.map(c => `<td class="ro">${esc(c[2] === 'bool' ? (l[c[0]] ? 'Yes' : '') : c[2] === 'money' ? (l[c[0]] === null ? (c[0] === 'unit_cost_cents' && l.cost_pending ? 'pending' : '') : money(l[c[0]])) : (l[c[0]] ?? ''))}</td>`).join('')}<td data-phl="${l.id}"></td></tr>`).join('')}`;
+        ${LOT_COLS.map(c => `<td class="ro">${esc(c[2] === 'bool' ? (l[c[0]] ? 'Yes' : '') : c[2] === 'money' ? (l[c[0]] === null ? (c[0] === 'unit_cost_cents' && l.cost_pending ? 'pending' : '') : money(l[c[0]])) : c[2] === 'int' ? n0(l[c[0]]) : (l[c[0]] ?? ''))}</td>`).join('')}<td data-phl="${l.id}"></td></tr>`).join('')}`;
     fillPhotoCells($('#lgrid'), r, reload);
     el.querySelectorAll('[data-sku]').forEach(a => a.onclick = e => { e.preventDefault(); skuDrawer(a.dataset.sku, reload); });
     el.querySelectorAll('[data-cost]').forEach(b => b.onclick = () => lotCostModal(r.lines.find(l => l.id === Number(b.dataset.cost)), reload));
     const units = r.lines.reduce((a, l) => a + (l.result_sku ? (l.received_qty ?? l.invoiced_qty ?? 0) : 0), 0);
     if ($('#unc')) $('#unc').onclick = () => {
-      const m = modal(`<h2>Unconfirm this lot?</h2><p><b>${units}</b> unit(s) from "${esc(r.name)}" come back out of stock and the lot goes back to a draft you can edit and confirm again.</p>
+      const m = modal(`<h2>Unconfirm this lot?</h2><p><b>${n0(units)}</b> unit(s) from "${esc(r.name)}" come back out of stock and the lot goes back to a draft you can edit and confirm again.</p>
         <ul class="small"><li>Only works if none of its units have left stock (sold, adjusted out) and no show is holding them.</li>
         <li>New SKUs it created stay at 0, so confirming again gives the same SKU numbers.</li>
         <li>Catalog changes and bin moves the confirm made are not undone (edit those in Stock).</li></ul>
@@ -556,13 +556,13 @@ async function lotView(el, id) {
       tr.querySelector('.mcell').innerHTML = h;
     });
     const ups = lines.filter(l => l.check.status === 'suggest' && l.check.candidates[0]?.reason === 'Same UPC').length;
-    const ma = $('#matchall'); ma.classList.toggle('hidden', !ups); ma.textContent = `Match all by UPC (${ups})`;
+    const ma = $('#matchall'); ma.classList.toggle('hidden', !ups); ma.textContent = `Match all by UPC (${n0(ups)})`;
     const units = lines.reduce((a, l) => a + (l.received_qty ?? l.invoiced_qty ?? 0), 0), cost = lines.reduce((a, l) => a + (l.received_qty ?? l.invoiced_qty ?? 0) * (l.unit_cost_cents || 0), 0);
     const n = r.issues.length;
-    $('#issues').innerHTML = `<div class="actions" style="justify-content:space-between;align-items:flex-start"><div><b>${units}</b> units · <b>${money(cost)}</b> at cost
+    $('#issues').innerHTML = `<div class="actions" style="justify-content:space-between;align-items:flex-start"><div><b>${n0(units)}</b> units · <b>${money(cost)}</b> at cost
         ${(r.warnings || []).map(w => `<div class="note warn" style="margin-top:10px" data-dupwarn>${esc(w)}</div>`).join('')}
-        ${n ? `<div class="note bad" style="margin-top:10px"><b>Can't confirm yet. ${n} thing${n === 1 ? '' : 's'} to fix:</b><ul style="margin:6px 0 0 18px;padding:0">${r.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}</div>
-      <button class="btn primary" id="confirm" ${n ? 'disabled' : ''}>${n ? `Confirm count (${n} left)` : 'Confirm count'}</button></div>`;
+        ${n ? `<div class="note bad" style="margin-top:10px"><b>Can't confirm yet. ${n0(n)} thing${n === 1 ? '' : 's'} to fix:</b><ul style="margin:6px 0 0 18px;padding:0">${r.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}</div>
+      <button class="btn primary" id="confirm" ${n ? 'disabled' : ''}>${n ? `Confirm count (${n0(n)} left)` : 'Confirm count'}</button></div>`;
     $('#confirm').onclick = confirmLot;
   };
   const grid = $('#lgrid');
@@ -601,11 +601,11 @@ async function lotView(el, id) {
         await chain;
         const x = await rpc('tfd_receipt_column_set', { p_id: id, p_field: c[0], p_value: v, p_only_empty: m.querySelector('#ce').checked });
         if (c[0] === 'received_qty') await rpc('tfd_receipt_column_set', { p_id: id, p_field: 'invoiced_qty', p_value: v, p_only_empty: m.querySelector('#ce').checked });   // invoiced follows received
-        m.remove(); toast(`${c[1]} set on ${x.rows} row(s)`); reload();
+        m.remove(); toast(`${c[1]} set on ${n0(x.rows)} row(s)`); reload();
       } catch (e) { m.querySelector('#cerr').textContent = e.message; }
     };
   };
-  $('#matchall').onclick = () => { chain = chain.then(() => rpc('tfd_lot_match_all', { p_id: id })).then(x => { toast(`Matched ${x.matched} row(s)`); return reload(); }).catch(err => toast(err.message, true)); };
+  $('#matchall').onclick = () => { chain = chain.then(() => rpc('tfd_lot_match_all', { p_id: id })).then(x => { toast(`Matched ${n0(x.matched)} row(s)`); return reload(); }).catch(err => toast(err.message, true)); };
   $('#discard').onclick = () => lotDeleteModal([{ ...r, units: lines.length }], () => { location.hash = '#inventory/lots'; });
   const confirmLot = async () => {
     await chain;
@@ -616,11 +616,11 @@ async function lotView(el, id) {
     const pend = lines.filter(l => l.not_on_invoice && l.unit_cost_cents === null).reduce((a, l) => a + (l.received_qty ?? 0), 0);
     const st = (await rpc('tfd_settings')).settings, exDef = st.stock_extra?.extra_to || 'whatnot', sp = st.stock_split || { whatnot_pct: 50, tiktok_pct: 50 };
     const nRules = (await rpc('tfd_split_rules')).length;
-    const m = modal(`<h2>Confirm count</h2><p>Adds <b>${units}</b> units (<b>${money(cost)}</b> at cost) to stock${newN ? ` and creates <b>${newN}</b> new SKU(s)` : ''}.</p>
-      ${unbinned ? `<div class="note warn">${unbinned} new SKU(s) have no bin and will go to <b>NOT_ASSIGNED</b>.</div>` : ''}
+    const m = modal(`<h2>Confirm count</h2><p>Adds <b>${n0(units)}</b> units (<b>${money(cost)}</b> at cost) to stock${newN ? ` and creates <b>${n0(newN)}</b> new SKU(s)` : ''}.</p>
+      ${unbinned ? `<div class="note warn">${n0(unbinned)} new SKU(s) have no bin and will go to <b>NOT_ASSIGNED</b>.</div>` : ''}
       ${(r.warnings || []).map(w => `<div class="note warn">${esc(w)}</div>`).join('')}
-      ${short.length ? `<div class="note warn">${short.length} row(s) differ from the invoice. They'll be flagged for a supplier claim.</div>` : ''}
-      ${pend ? `<div class="note warn"><b>${pend}</b> unit(s) not on the invoice have <b>cost pending</b>. Their SKU(s) can't be used in shows until you enter the cost on this lot.</div>` : ''}
+      ${short.length ? `<div class="note warn">${n0(short.length)} row(s) differ from the invoice. They'll be flagged for a supplier claim.</div>` : ''}
+      ${pend ? `<div class="note warn"><b>${n0(pend)}</b> unit(s) not on the invoice have <b>cost pending</b>. Their SKU(s) can't be used in shows until you enter the cost on this lot.</div>` : ''}
       <label class="f">Send this lot to<select id="csd" class="inp"><option value="split">Split by % (Whatnot ${sp.whatnot_pct}% / TikTok ${sp.tiktok_pct}%${nRules ? ', brand rules apply' : ''})</option>
         <option value="whatnot">All Whatnot</option><option value="tiktok">All TikTok</option><option value="custom">Custom % for this lot</option></select></label>
       <div class="row hidden" id="ccu"><label class="f">Whatnot<div class="affix"><input id="ccw" type="number" min="0" max="100" style="width:70px" value="${r.split_whatnot_pct ?? sp.whatnot_pct}"><span>%</span></div></label>
@@ -634,7 +634,7 @@ async function lotView(el, id) {
       try { const ex = m.querySelector('#cex').value; await rpc('tfd_lot_extra_set', { p_id: id, p_to: ex === exDef && !r.extra_to ? null : ex });
         const sd = m.querySelector('#csd').value, pc = { split: [null, null], whatnot: [100, 0], tiktok: [0, 100], custom: [Number(m.querySelector('#ccw').value) || 0, Number(m.querySelector('#cct').value) || 0] }[sd];
         await rpc('tfd_lot_split_set', { p_id: id, p_whatnot_pct: pc[0], p_tiktok_pct: pc[1] });
-        const res = await rpc('tfd_receipt_confirm', { p_id: id }); m.remove(); toast(`Added ${res.units} units · ${res.new_skus} new SKU(s)`); reload(); }
+        const res = await rpc('tfd_receipt_confirm', { p_id: id }); m.remove(); toast(`Added ${n0(res.units)} units · ${n0(res.new_skus)} new SKU(s)`); reload(); }
       catch (e) { m.querySelector('#ce').textContent = e.message; }
     };
   };
@@ -663,7 +663,7 @@ async function invAdjust(el) {
     if (sk.length === 6 && rows.length === 1 && A.sel !== rows[0].sku) { A.sel = rows[0].sku; panel(); }
     $('#ares').innerHTML = `<table><tr><th>SKU</th><th>Product</th><th>UPC</th><th>Bin</th><th>On hand</th></tr>
       ${rows.map(s => `<tr data-pick="${s.sku}" class="click ${s.sku === A.sel ? 'sel' : ''}"><td class="mono">${s.sku}</td><td><b>${esc(prodLabel(s))}</b><div class="muted small">${esc(prodSub(s))}${s.color_name ? ' · ' + esc(s.color_name) : ''}</div></td>
-        <td class="small mono">${esc(s.upc || '')}</td><td>${esc(s.bin || '')}</td><td>${s.on_hand}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing matches.</td></tr>'}</table>`;
+        <td class="small mono">${esc(s.upc || '')}</td><td>${esc(s.bin || '')}</td><td>${n0(s.on_hand)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing matches.</td></tr>'}</table>`;
     el.querySelectorAll('[data-pick]').forEach(tr => tr.onclick = () => { A.sel = tr.dataset.pick; results(); panel(); });
   };
   const panel = () => {
@@ -672,7 +672,7 @@ async function invAdjust(el) {
     if (INV.lastAdj && !INV.lastAdj.timer) INV.lastAdj.timer = setTimeout(() => { INV.lastAdj = null; document.querySelector('#apanel .banner')?.remove(); }, 10000);
     if (!s) { $('#apanel').innerHTML = `${last}<h2>Adjust stock</h2><p class="muted">Pick a product above.</p>`; return; }
     $('#apanel').innerHTML = `${last}<h2>Adjust stock</h2>
-      <div class="note"><b class="mono">${s.sku}</b> · <b>${esc(prodLabel(s))}</b> · ${esc(prodSub(s))} · bin ${esc(s.bin || '—')} · <b>${s.on_hand}</b> on hand</div>
+      <div class="note"><b class="mono">${s.sku}</b> · <b>${esc(prodLabel(s))}</b> · ${esc(prodSub(s))} · bin ${esc(s.bin || '—')} · <b>${n0(s.on_hand)}</b> on hand</div>
       <div class="grid"><label class="f">Change<select id="ad" class="inp"><option value="out">Remove units</option><option value="in">Add units</option></select></label>
         <label class="f">Quantity<input id="aqty" class="inp" type="number" min="1" value="1"></label>
         <label class="f">Reason<select id="ar" class="inp">${REASONS_OUT.map(r => `<option>${r}</option>`).join('')}</select></label>
@@ -684,8 +684,8 @@ async function invAdjust(el) {
       try {
         const dir = $('#ad').value, qty = intIn($('#aqty').value, 'Quantity');
         const r = await rpc('tfd_adjust', { p_sku: s.sku, p_direction: dir, p_qty: qty, p_reason: $('#ar').value, p_note: $('#an').value, p_confirm: confirm });
-        if (r.needs_confirm) { const m = modal(`<h2>Large adjustment</h2><p>${esc(r.message)}</p><div class="actions"><button class="btn primary" id="cy">Confirm</button></div>`); m.querySelector('#cy').onclick = () => { m.remove(); go(true); }; return; }
-        INV.lastAdj = { dir, text: `${dir === 'out' ? 'Removed' : 'Added'} ${qty} × SKU ${s.sku} (${prodLabel(s)}) · ${$('#ar').value} · ${money(r.value_cents)} at cost · now ${r.on_hand} on hand` };
+        if (r.needs_confirm) { const m = modal(`<h2>Large adjustment</h2><p>${esc(logTxt(r.message))}</p><div class="actions"><button class="btn primary" id="cy">Confirm</button></div>`); m.querySelector('#cy').onclick = () => { m.remove(); go(true); }; return; }
+        INV.lastAdj = { dir, text: `${dir === 'out' ? 'Removed' : 'Added'} ${n0(qty)} × SKU ${s.sku} (${prodLabel(s)}) · ${$('#ar').value} · ${money(r.value_cents)} at cost · now ${n0(r.on_hand)} on hand` };
         invAdjust(el);
       } catch (e) { $('#ae').textContent = e.message; }
     };
@@ -717,18 +717,18 @@ async function invStock(el) {
       ${rows.map(s => `<tr data-sku="${s.sku}" class="click"><td class="mono">${s.sku}</td>
         <td><div class="row" style="flex-wrap:nowrap">${s.on_hand > 0 ? `<button class="btn sm" data-mv="${s.sku}" title="Choose how many units go to Whatnot, TikTok or Unassigned">Move</button>` : ''}${s.image_url ? `<img src="${esc(s.image_url)}" alt="" style="width:36px;height:36px;object-fit:cover;border-radius:6px">` : ''}
           <div><b>${esc(prodLabel(s))}</b><div class="muted small">${esc(prodSub(s))}${s.color_name ? ' · ' + esc(s.color_name) : ''}</div></div></div></td>
-        <td class="small mono">${esc(s.upc || '')}</td><td>${s.bin === 'NOT_ASSIGNED' ? '<span class="tag off">NOT_ASSIGNED</span>' : esc(s.bin || '—')}</td><td>${s.on_hand}</td>
-        ${PLATS.map(([k]) => `<td class="pcell" data-p="${k}">${s[k] > 0 ? `<b>${s[k]}</b>` : '<span class="muted">0</span>'}</td>`).join('')}<td>${s.held}</td><td>${s.sold_not_packed}</td>
-        <td>${s.available}${s.available > 0 && s.available <= s.low_stock_effective ? ' <span class="tag off">Low</span>' : ''}</td>
+        <td class="small mono">${esc(s.upc || '')}</td><td>${s.bin === 'NOT_ASSIGNED' ? '<span class="tag off">NOT_ASSIGNED</span>' : esc(s.bin || '—')}</td><td>${n0(s.on_hand)}</td>
+        ${PLATS.map(([k]) => `<td class="pcell" data-p="${k}">${s[k] > 0 ? `<b>${n0(s[k])}</b>` : '<span class="muted">0</span>'}</td>`).join('')}<td>${n0(s.held)}</td><td>${n0(s.sold_not_packed)}</td>
+        <td>${n0(s.available)}${s.available > 0 && s.available <= s.low_stock_effective ? ' <span class="tag off">Low</span>' : ''}</td>
         ${s.cost_pending_units ? '<td colspan="2"><span class="tag off" title="Received but not on the invoice. Enter the cost on its lot to use it in shows">Cost pending</span></td>' : `<td class="mono">${s.floor_tiktok === null ? '—' : money(s.floor_tiktok)}</td><td class="mono">${s.floor_whatnot === null ? '<span class="muted">not set</span>' : money(s.floor_whatnot)}</td>`}
-        <td class="mono">${money(s.value_cents)}</td><td class="small">${esc(s.last_received || '—')}</td><td>${s.sold_30}</td></tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">Nothing matches.</td></tr>`}`;
+        <td class="mono">${money(s.value_cents)}</td><td class="small">${esc(s.last_received || '—')}</td><td>${n0(s.sold_30)}</td></tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">Nothing matches.</td></tr>`}`;
     el.querySelectorAll('[data-sort]').forEach(th => th.onclick = () => { if (q.sort === th.dataset.sort) q.dir *= -1; else { q.sort = th.dataset.sort; q.dir = 1; } draw(); });
     el.querySelectorAll('[data-sku]').forEach(tr => tr.onclick = () => skuDrawer(tr.dataset.sku, () => invStock(el), bySku[tr.dataset.sku], moved));
     el.querySelectorAll('[data-mv]').forEach(b => b.onclick = e => { e.stopPropagation(); skuMove(stock.find(s => s.sku === b.dataset.mv), bySku[b.dataset.mv], moved); });
   };
-  el.innerHTML = `<div class="panel"><div class="head"><div><h2>Stock</h2><div class="muted small">${stock.length} SKUs · ${totals.units} units · ${money(totals.value)} at cost · click a row to see or edit everything</div></div>
+  el.innerHTML = `<div class="panel"><div class="head"><div><h2>Stock</h2><div class="muted small">${n0(stock.length)} SKUs · ${n0(totals.units)} units · ${money(totals.value)} at cost · click a row to see or edit everything</div></div>
       <button class="btn" id="exw" title="Every unit assigned to Whatnot">Export for Whatnot</button></div>
-      <div class="row" style="margin-bottom:12px"><div class="seg" id="sshow">${[['in', `In stock (${stock.filter(s => s.on_hand > 0).length})`], ['out', `Out of stock (${stock.filter(s => s.on_hand === 0).length})`], ['all', 'All']].map(([k, l]) => `<button data-show="${k}" class="${q.show === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="row" style="margin-bottom:12px"><div class="seg" id="sshow">${[['in', `In stock (${n0(stock.filter(s => s.on_hand > 0).length)})`], ['out', `Out of stock (${n0(stock.filter(s => s.on_hand === 0).length)})`], ['all', 'All']].map(([k, l]) => `<button data-show="${k}" class="${q.show === k ? 'on' : ''}">${l}</button>`).join('')}</div>
         <input id="sq" class="inp" placeholder="Search anything: SKU, name, model, color, size, UPC, bin, lot…" style="flex:1;min-width:200px" value="${esc(q.q)}">
         <select id="sb" class="inp"><option value="">All brands</option>${brands.map(b => `<option ${b === q.brand ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
         <select id="sbin" class="inp"><option value="">All bins</option>${bins.map(b => `<option ${b === q.bin ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
@@ -751,16 +751,16 @@ async function platBox(box, sku, done, r) {
   try { r = r || (await rpc('tfd_split_data')).rows.find(x => x.sku === sku); } catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
   if (!r || !r.on_hand) { box.innerHTML = '<p class="muted small">No units on hand to assign.</p>'; return; }
   const held = k => r['held_' + k] || 0;
-  const fld = (k, l) => `<label class="f">${l}<input class="inp" data-pb="${k}" type="number" min="${held(k)}" max="${r.on_hand}" style="width:90px" value="${r[k]}">${held(k) ? `<span class="muted small">a show is holding ${held(k)}</span>` : ''}</label>`;
+  const fld = (k, l) => `<label class="f">${l}<input class="inp" data-pb="${k}" type="number" min="${held(k)}" max="${r.on_hand}" style="width:90px" value="${r[k]}">${held(k) ? `<span class="muted small">a show is holding ${n0(held(k))}</span>` : ''}</label>`;
   box.innerHTML = `<div class="row wrap" style="align-items:flex-start">${fld('whatnot', 'Whatnot')}${fld('tiktok', 'TikTok')}<label class="f">Unassigned<b data-pbu style="padding:8px 0"></b></label></div>
-    <div class="row wrap" style="margin-top:8px"><span class="muted small">Put all ${r.on_hand} on:</span>${PLATS.map(([k, l]) => `<button class="btn sm" data-pball="${k}">${l}</button>`).join('')}</div>
+    <div class="row wrap" style="margin-top:8px"><span class="muted small">Put all ${n0(r.on_hand)} on:</span>${PLATS.map(([k, l]) => `<button class="btn sm" data-pball="${k}">${l}</button>`).join('')}</div>
     <div class="err" data-pbe></div><div class="row"><button class="btn primary" data-pbs disabled>Save platforms</button></div>`;
   const w = box.querySelector('[data-pb="whatnot"]'), t = box.querySelector('[data-pb="tiktok"]'), sv = box.querySelector('[data-pbs]'), err = box.querySelector('[data-pbe]');
   const val = i => i.value.trim() === '' ? 0 : Number(i.value);
   const ch = () => {
     const u = r.on_hand - val(w) - val(t), ub = box.querySelector('[data-pbu]');
-    ub.textContent = u; ub.style.color = u < 0 ? 'var(--bad)' : '';
-    err.textContent = u < 0 ? `Only ${r.on_hand} on hand` : '';
+    ub.textContent = n0(u); ub.style.color = u < 0 ? 'var(--bad)' : '';
+    err.textContent = u < 0 ? `Only ${n0(r.on_hand)} on hand` : '';
     sv.disabled = u < 0 || ![w, t].every(i => Number.isInteger(val(i)) && val(i) >= 0) || (val(w) === r.whatnot && val(t) === r.tiktok);
   };
   w.oninput = ch; t.oninput = ch; ch();
@@ -780,7 +780,7 @@ async function platBox(box, sku, done, r) {
   };
 }
 function skuMove(s, row, done) {
-  const m = modal(`<h2>Move ${esc(prodLabel(s))}</h2><p class="muted">SKU ${s.sku} · ${esc(prodSub(s))} · <b>${s.on_hand}</b> on hand</p><div id="mvbox"><p class="muted small">Loading…</p></div>`);
+  const m = modal(`<h2>Move ${esc(prodLabel(s))}</h2><p class="muted">SKU ${s.sku} · ${esc(prodSub(s))} · <b>${n0(s.on_hand)}</b> on hand</p><div id="mvbox"><p class="muted small">Loading…</p></div>`);
   platBox(m.querySelector('#mvbox'), s.sku, x => { m.remove(); done(x); }, row);
 }
 
@@ -790,7 +790,7 @@ async function skuDrawer(sku, done, row, moved) {   // row + moved(new row): fro
   const KIND = { receipt: 'Received', adjust_out: 'Removed', adjust_in: 'Added', bin_move: 'Bin move', verify: 'Bin verify', receipt_undo: 'Lot undone', adjust_undo: 'Adjustment undone', lot_unconfirm: 'Lot unconfirmed', show_sale: 'Sold (show)', show_unfinalize: 'Show unfinalized' };
   const txt = (id, label, val, extra = '') => `<label class="f">${label}<input id="${id}" class="inp" value="${esc(val ?? '')}" ${extra}></label>`;
   const cmb = (id, label, key, val) => `<label class="f">${label}${comboInput(id, key, val)}</label>`;
-  const m = modal(`<h2>SKU ${p.sku}</h2><p class="muted">${esc(prodSub(p))} · <b>${p.on_hand}</b> on hand</p>
+  const m = modal(`<h2>SKU ${p.sku}</h2><p class="muted">${esc(prodSub(p))} · <b>${n0(p.on_hand)}</b> on hand</p>
     ${p.image_url ? `<img src="${esc(p.image_url)}" alt="" style="max-width:160px;border-radius:8px">` : ''}
     <h3>Platforms</h3><div id="pplat"><p class="muted small">Loading…</p></div>
     <h3>Product</h3><div class="grid">${cmb('pb', 'Brand', 'brand', p.brand)}${cmb('pm', 'Model #', 'model', p.model)}${cmb('pcc', 'Color code', 'color_code', p.color_code)}${cmb('pls', 'Lens size', 'lens_size', p.lens_size)}
@@ -799,12 +799,12 @@ async function skuDrawer(sku, done, row, moved) {   // row + moved(new row): fro
       ${txt('pi', 'Listing image URL', p.image_url)}${txt('pl', 'Low-stock mark at (blank = default)', p.low_stock, 'type="number" min="0"')}</div>
     <p class="muted small">Brand + model + color + size can't match another SKU, and a UPC can only be on one SKU.</p>
     <div class="err" id="pe"></div><div class="actions"><button class="btn" id="plab">Print label</button><button class="btn primary" id="psave">Save changes</button></div>
-    <h3>Bin</h3><div class="row">${comboInput('pbin', 'bin', p.bin)}<button class="btn" id="pmove">Move all ${p.on_hand} units here</button></div>
+    <h3>Bin</h3><div class="row">${comboInput('pbin', 'bin', p.bin)}<button class="btn" id="pmove">Move all ${n0(p.on_hand)} units here</button></div>
     <h3>Cost layers (FIFO)</h3><table><tr><th>Received</th><th>Unit cost</th><th>In</th><th>Left</th></tr>
-      ${h.layers.map(c => `<tr><td class="small">${when(c.created_at)}${c.receipt ? ' · lot #' + c.receipt : ' · count up'}</td><td class="mono">${money(c.unit_cost_cents)}</td><td>${c.qty_in}</td><td>${c.qty_remaining}</td></tr>`).join('')}</table>
+      ${h.layers.map(c => `<tr><td class="small">${when(c.created_at)}${c.receipt ? ' · lot #' + c.receipt : ' · count up'}</td><td class="mono">${money(c.unit_cost_cents)}</td><td>${n0(c.qty_in)}</td><td>${n0(c.qty_remaining)}</td></tr>`).join('')}</table>
     <h3>History</h3><table><tr><th>When</th><th>What</th><th>Qty</th><th>Who</th></tr>
       ${h.moves.map(x => `<tr><td class="small">${when(x.at)}</td><td>${KIND[x.kind] || esc(x.kind)}${x.reason ? ` <span class="muted small">(${esc(x.reason)})</span>` : ''}${x.detail && x.detail.to ? ` <span class="muted small">${esc(x.detail.from || '')} → ${esc(x.detail.to)}</span>` : ''}${x.receipt_id ? ` <span class="muted small">lot #${x.receipt_id}</span>` : ''}</td>
-        <td>${x.qty > 0 ? '+' : ''}${x.qty || ''}</td><td>${esc(x.actor)}</td></tr>`).join('')}</table>`);
+        <td>${x.qty > 0 ? '+' : ''}${n0(x.qty || '')}</td><td>${esc(x.actor)}</td></tr>`).join('')}</table>`);
   m.querySelector('.modal').style.maxWidth = '820px';
   const close = () => { m.remove(); done(); };
   const plat = r => platBox(m.querySelector('#pplat'), sku, x => { plat(x); (moved || done)(x); }, r);   // stays open, so unsaved product edits aren't lost
@@ -827,17 +827,17 @@ async function invBins(el) {
   INV.binQ = INV.binQ || ''; INV.binShow = INV.binShow || 'all';
   el.innerHTML = `<div class="panel"><div class="head"><div><h2>Bins</h2><p class="muted small">One bin per SKU, each SKU in its own labeled bag. Click a bin to see what's in it and its history.</p></div>
       <div class="row"><button class="btn" id="mv">Move SKU</button><button class="btn primary" id="nb">New bin</button></div></div>
-    <div class="row" style="margin-bottom:12px"><div class="seg">${[['all', `All (${bins.length})`], ['used', `With stock (${bins.filter(b => b.skus.length).length})`], ['empty', `Empty (${bins.filter(b => !b.skus.length).length})`]].map(([k, l]) => `<button data-bshow="${k}" class="${INV.binShow === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="row" style="margin-bottom:12px"><div class="seg">${[['all', `All (${n0(bins.length)})`], ['used', `With stock (${n0(bins.filter(b => b.skus.length).length)})`], ['empty', `Empty (${n0(bins.filter(b => !b.skus.length).length)})`]].map(([k, l]) => `<button data-bshow="${k}" class="${INV.binShow === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <input id="bq" class="inp" style="flex:1;min-width:200px" placeholder="Search bins: bin code, or a SKU / product inside" value="${esc(INV.binQ)}"></div>
     <div class="grid" id="bgrid"></div></div>`;
   const draw = () => {
     const lc = INV.binQ.trim().toLowerCase();
     const rows = bins.filter(b => (INV.binShow === 'all' || (INV.binShow === 'empty' ? !b.skus.length : b.skus.length || b.code === 'NOT_ASSIGNED')) && (!lc || b.code.toLowerCase().includes(lc) || b.skus.some(s => [s.sku, s.name, s.brand, s.model, s.color_code, s.color_name, s.lens_size, s.upc].filter(Boolean).join(' ').toLowerCase().includes(lc))));
     $('#bgrid').innerHTML = rows.map(b => `<div class="panel bincard ${b.code === 'NOT_ASSIGNED' && b.skus.length ? 'warnc' : ''} ${b.skus.length ? '' : 'empty'}" data-bin="${esc(b.code)}" style="margin:0">
-        <div class="head" style="margin-bottom:6px"><h2 style="margin:0">${esc(b.code)}</h2><span class="muted small">${b.skus.length} SKU${b.skus.length === 1 ? '' : 's'} · ${b.skus.reduce((a, s) => a + s.on_hand, 0)} units</span></div>
+        <div class="head" style="margin-bottom:6px"><h2 style="margin:0">${esc(b.code)}</h2><span class="muted small">${n0(b.skus.length)} SKU${b.skus.length === 1 ? '' : 's'} · ${n0(b.skus.reduce((a, s) => a + s.on_hand, 0))} units</span></div>
         ${b.note ? `<div class="muted small">${esc(b.note)}</div>` : ''}
-        ${b.skus.slice(0, 6).map(s => `<div class="small" style="padding:3px 0;border-bottom:1px solid var(--line)"><span class="mono">${s.sku}</span> · ${esc(prodLabel(s))} <b style="float:right">${s.on_hand}</b></div>`).join('') || '<div class="muted small">Empty</div>'}
-        ${b.skus.length > 6 ? `<div class="muted small">+${b.skus.length - 6} more</div>` : ''}</div>`).join('') || '<p class="muted">No bins match.</p>';
+        ${b.skus.slice(0, 6).map(s => `<div class="small" style="padding:3px 0;border-bottom:1px solid var(--line)"><span class="mono">${s.sku}</span> · ${esc(prodLabel(s))} <b style="float:right">${n0(s.on_hand)}</b></div>`).join('') || '<div class="muted small">Empty</div>'}
+        ${b.skus.length > 6 ? `<div class="muted small">+${n0(b.skus.length - 6)} more</div>` : ''}</div>`).join('') || '<p class="muted">No bins match.</p>';
     el.querySelectorAll('[data-bin]').forEach(c => c.onclick = () => binModal(c.dataset.bin, () => invBins(el)));
   };
   $('#bq').oninput = () => { INV.binQ = $('#bq').value; draw(); };
@@ -861,9 +861,9 @@ async function binModal(code, done) {
   const KIND = { bin_move: 'Moved', receipt: 'Arrived', verify: 'Verified' };
   const m = modal(`<h2>Bin ${esc(b.code)}</h2>${b.note ? `<p class="muted">${esc(b.note)}</p>` : ''}
     <div class="head"><h3 style="margin:0">In this bin now</h3><div class="row"><button class="btn" id="bmv">Move a SKU in</button><button class="btn primary" id="bver" ${b.skus.length ? '' : 'disabled'}>Verify counts</button></div></div>
-    <table><tr><th>SKU</th><th>Product</th><th>UPC</th><th>On hand</th></tr>${b.skus.map(s => `<tr data-sku="${s.sku}" class="click"><td class="mono">${s.sku}</td><td><b>${esc(prodLabel(s))}</b><div class="muted small">${esc(prodSub(s))}</div></td><td class="small mono">${esc(s.upc || '')}</td><td>${s.on_hand}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Empty</td></tr>'}</table>
+    <table><tr><th>SKU</th><th>Product</th><th>UPC</th><th>On hand</th></tr>${b.skus.map(s => `<tr data-sku="${s.sku}" class="click"><td class="mono">${s.sku}</td><td><b>${esc(prodLabel(s))}</b><div class="muted small">${esc(prodSub(s))}</div></td><td class="small mono">${esc(s.upc || '')}</td><td>${n0(s.on_hand)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Empty</td></tr>'}</table>
     <h3>History</h3><p class="muted small">Includes SKUs that sold out of this bin.</p><table><tr><th>When</th><th>What</th><th>SKU</th><th>Who</th></tr>
-    ${b.history.map(x => `<tr><td class="small" style="white-space:nowrap">${when(x.at)}</td><td>${x.kind === 'bin_move' ? (x.to === b.code ? `Moved in from ${esc(x.from || 'no bin')}` : `Moved out to ${esc(x.to)}`) : x.kind === 'receipt' ? `Arrived (${x.qty} units, lot)` : x.kind === 'verify' ? 'Count verified' : x.kind === 'adjust_out' ? `Removed ${-x.qty} (${esc(x.reason || '')})` : x.kind === 'adjust_in' ? `Added ${x.qty} (${esc(x.reason || '')})` : esc(KIND[x.kind] || x.kind)}</td>
+    ${b.history.map(x => `<tr><td class="small" style="white-space:nowrap">${when(x.at)}</td><td>${x.kind === 'bin_move' ? (x.to === b.code ? `Moved in from ${esc(x.from || 'no bin')}` : `Moved out to ${esc(x.to)}`) : x.kind === 'receipt' ? `Arrived (${n0(x.qty)} units, lot)` : x.kind === 'verify' ? 'Count verified' : x.kind === 'adjust_out' ? `Removed ${n0(-x.qty)} (${esc(x.reason || '')})` : x.kind === 'adjust_in' ? `Added ${n0(x.qty)} (${esc(x.reason || '')})` : esc(KIND[x.kind] || x.kind)}</td>
       <td><span class="mono">${x.sku}</span> <span class="small">${esc(x.name || '')}</span></td><td>${esc(x.actor)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No history yet.</td></tr>'}</table>`);
   m.querySelector('.modal').style.maxWidth = '780px';
   m.querySelectorAll('[data-sku]').forEach(tr => tr.onclick = () => { m.remove(); skuDrawer(tr.dataset.sku, done); });
@@ -880,7 +880,7 @@ function verifyModal(b, done) {
       const c = counts();
       const r = await rpc('tfd_bin_verify', { p_bin: b.code, p_counts: c, p_confirm: false });
       if (!r.differences.length) { await rpc('tfd_bin_verify', { p_bin: b.code, p_counts: c, p_confirm: true }); m.remove(); toast('All counts match. Verified.'); return done(); }
-      $('#vd').innerHTML = `<div class="note warn">Differences:<br>${r.differences.map(d => `${d.sku}: app says ${d.on_hand}, counted ${d.counted} (${d.diff > 0 ? '+' : ''}${d.diff})`).join('<br>')}<br>Confirming records these as count corrections.</div>`;
+      $('#vd').innerHTML = `<div class="note warn">Differences:<br>${r.differences.map(d => `${d.sku}: app says ${n0(d.on_hand)}, counted ${n0(d.counted)} (${d.diff > 0 ? '+' : ''}${n0(d.diff)})`).join('<br>')}<br>Confirming records these as count corrections.</div>`;
       const btn2 = m.querySelector('#vgo'); btn2.textContent = 'Confirm corrections';
       btn2.onclick = async () => { try { await rpc('tfd_bin_verify', { p_bin: b.code, p_counts: counts(), p_confirm: true }); m.remove(); toast('Corrected'); done(); } catch (e) { $('#ve').textContent = e.message; } };
     } catch (e) { $('#ve').textContent = e.message; }
@@ -892,25 +892,25 @@ async function invVersions(el) {
   const raw = await rpc('tfd_versions', { p_limit: 500 });
   const vs = [];   // fold runs of draft-grid edits into one row (restoring lands after the newest edit in the run)
   raw.forEach(v => { const prev = vs[vs.length - 1];
-    if (prev && prev.summary.startsWith('Lot draft edited') && v.summary === 'Lot draft edited') { prev.n = (prev.n || 1) + 1; prev.changes += v.changes; prev.at = v.at; prev.summary = `Lot draft edited (${prev.n} edits)`; }
+    if (prev && prev.summary.startsWith('Lot draft edited') && v.summary === 'Lot draft edited') { prev.n = (prev.n || 1) + 1; prev.changes += v.changes; prev.at = v.at; prev.summary = `Lot draft edited (${n0(prev.n)} edits)`; }
     else vs.push({ ...v }); });
   el.innerHTML = `<div class="panel"><h2>Versions</h2>
     <p class="muted small">Every inventory action saves a version automatically. If something goes wrong (a bad lot, a wrong adjustment, a mass mistake), restore inventory to how it was right after any earlier action.
       Everything after that point is reversed. A restore is itself a version, so it can be reversed too. Lot photo files are never deleted.</p>
     <div style="overflow-x:auto"><table><tr><th>When</th><th>Who</th><th>What happened</th><th>Changes</th><th></th></tr>
     ${vs.map((v, i) => `<tr><td class="small" style="white-space:nowrap">${when(v.at)}</td><td>${v.actor === 'Claude' ? '<span class="tag claude">Claude</span>' : esc(v.actor || '')}</td>
-      <td>${v.restore ? '<span class="tag">Restore</span> ' : ''}${esc(v.summary)}</td><td>${v.changes}</td>
+      <td>${v.restore ? '<span class="tag">Restore</span> ' : ''}${esc(logTxt(v.summary))}</td><td>${n0(v.changes)}</td>
       <td>${i === 0 ? '<span class="tag">Current</span>' : `<button class="btn" style="white-space:nowrap" data-v="${i}">Restore to here</button>`}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No versions yet. They start with the next inventory action.</td></tr>'}
     </table></div></div>`;
   el.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
     const i = Number(b.dataset.v), v = vs[i];
     const m = modal(`<h2>Restore inventory?</h2>
-      <p>Inventory goes back to exactly how it was right after:<br><b>${esc(v.summary)}</b> <span class="muted small">(${when(v.at)}, ${esc(v.actor || '')})</span></p>
+      <p>Inventory goes back to exactly how it was right after:<br><b>${esc(logTxt(v.summary))}</b> <span class="muted small">(${when(v.at)}, ${esc(v.actor || '')})</span></p>
       <div class="note warn">Every later version shown above it will be reversed: stock, SKUs, lots, bins and alerts. Nothing is deleted from history, and you can reverse this restore from this same page.</div>
       <label class="f">Reason<input id="vr" class="inp"></label><label class="f" style="margin-top:10px">Type RESTORE to confirm<input id="vc" class="inp" autocomplete="off"></label>
       <div class="err" id="ve"></div><div class="actions"><button class="btn danger" id="vgo">Restore</button></div>`);
     m.querySelector('#vgo').onclick = async () => {
-      try { const r = await rpc('tfd_version_restore', { p_tx: v.tx, p_reason: $('#vr').value, p_confirm: $('#vc').value.trim() }); m.remove(); toast(`Restored. ${r.actions} action(s) reversed.`); invVersions(el); }
+      try { const r = await rpc('tfd_version_restore', { p_tx: v.tx, p_reason: $('#vr').value, p_confirm: $('#vc').value.trim() }); m.remove(); toast(`Restored. ${n0(r.actions)} action(s) reversed.`); invVersions(el); }
       catch (e) { m.querySelector('#ve').textContent = e.message; }
     };
   });
@@ -943,7 +943,7 @@ async function whatnotExport(preloaded) {   // preloaded = a show's export; othe
   const w = d.settings;
   if (!d.rows.length) return toast('Nothing in stock to export for ' + d.list, true);
   const blank = [['type', 'Type'], ['shipping_profile', 'Shipping Profile'], ['offerable', 'Offerable'], ['hazmat', 'Hazmat']].filter(([k]) => !w[k]);
-  const m = modal(`<h2>Export for Whatnot</h2><p>${d.rows.length} SKU(s), ${d.rows.reduce((a, r) => a + r.qty, 0)} unit(s) from ${esc(d.list)}.</p>
+  const m = modal(`<h2>Export for Whatnot</h2><p>${n0(d.rows.length)} SKU(s), ${n0(d.rows.reduce((a, r) => a + r.qty, 0))} unit(s) from ${esc(d.list)}.</p>
     <label class="f">Starting price for every item<div class="affix"><span>$</span><input id="xp" type="number" min="0" step="1" value="${((w.start_price_cents ?? 100) / 100).toFixed(2)}" style="width:90px"></div></label>
     <p class="muted small">Goes in the Price column. Default comes from Settings → Whatnot export. Condition is left blank.</p>
     ${blank.length ? `<div class="note warn">These Whatnot columns are blank: <b>${blank.map(b => b[1]).join(', ')}</b>. Fill them in <a href="#settings/whatnot">Settings → Whatnot export</a> or Whatnot may reject the file.</div>` : ''}
@@ -992,17 +992,17 @@ async function lotReport(id) {
   w.document.write('<p style="font:16px system-ui;padding:24px">Building the lot report…</p>');
   let d;
   try { d = await rpc('tfd_lot_report', { p_id: id }); } catch (e) { w.close(); return toast(e.message, true); }
-  const usd = c => c == null ? '—' : '$' + Math.round(c / 100).toLocaleString();
+  const usd = c => c == null ? '—' : '$' + n0(Math.round(c / 100));
   const units = d.items.reduce((a, x) => a + x.received, 0);
   const brands = [...new Set(d.items.map(x => x.brand).filter(Boolean))];
   const wn = d.items.some(x => x.floor_whatnot != null);
   const dt = d.received_date ? new Date(d.received_date + 'T12:00').toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' }) : '';
   const slide = (x, i) => `<section class="slide"><div class="img">${x.image_url ? `<img src="${esc(x.image_url)}" alt="">` : '<div class="noimg">No image</div>'}</div>
-    <div class="info"><div class="count">${i + 1} / ${d.items.length}</div><div class="brand">${esc(x.brand || '')}</div><h2>${esc(x.name || x.model || '')}</h2>
+    <div class="info"><div class="count">${n0(i + 1)} / ${n0(d.items.length)}</div><div class="brand">${esc(x.brand || '')}</div><h2>${esc(x.name || x.model || '')}</h2>
       <div class="sub">${[x.model, x.color_name || x.color_code, x.lens_size ? x.lens_size + 'mm' : ''].filter(Boolean).map(esc).join(' · ')}</div>
       <div class="nums">${x.cost_pending ? '<div class="floor"><span>NOT IN SHOWS YET</span><b>Floor coming soon</b></div>' : `<div class="floor"><span>FLOOR${wn ? ' · TikTok' : ''}</span><b>${usd(x.floor_tiktok)}</b></div>${wn ? `<div class="floor"><span>FLOOR · Whatnot</span><b>${usd(x.floor_whatnot)}</b></div>` : ''}`}
         <div><span>MSRP</span><b>${x.retail_cents ? usd(x.retail_cents) : '—'}</b></div></div>
-      <div class="foot">SKU ${x.sku} · ${x.received} came in</div></div></section>`;
+      <div class="foot">SKU ${x.sku} · ${n0(x.received)} came in</div></div></section>`;
   w.document.open();
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TheFrameDrop new arrivals ${esc(d.received_date || '')}</title>
 <style>
@@ -1024,8 +1024,8 @@ async function lotReport(id) {
   @media print { body { background: #fff; } .bar { display: none; } .slide { margin: 0; box-shadow: none; } }
   @media screen and (max-width: 11.5in) { .slide { transform-origin: top left; } }
 </style></head><body>
-<div class="bar"><b>Lot report</b><span style="opacity:.75">${d.items.length} style${d.items.length === 1 ? "" : "s"} · ${units} units. Click Save as PDF, then pick "Save as PDF" as the printer.</span><span style="flex:1"></span><button onclick="window.print()">Save as PDF</button></div>
-<section class="slide cover"><div class="k">THEFRAMEDROP · NEW ARRIVALS</div><h1>Just landed</h1><div class="m">${esc(dt)} · ${d.items.length} style${d.items.length === 1 ? "" : "s"} · ${units} unit${units === 1 ? "" : "s"}</div>
+<div class="bar"><b>Lot report</b><span style="opacity:.75">${n0(d.items.length)} style${d.items.length === 1 ? "" : "s"} · ${n0(units)} units. Click Save as PDF, then pick "Save as PDF" as the printer.</span><span style="flex:1"></span><button onclick="window.print()">Save as PDF</button></div>
+<section class="slide cover"><div class="k">THEFRAMEDROP · NEW ARRIVALS</div><h1>Just landed</h1><div class="m">${esc(dt)} · ${n0(d.items.length)} style${d.items.length === 1 ? "" : "s"} · ${n0(units)} unit${units === 1 ? "" : "s"}</div>
   <div class="b">${brands.map(esc).join(' · ')}</div><div class="b" style="margin-top:auto;font-size:15px">Floor = lowest price each frame can go for. Don't run below it.</div></section>
 ${d.items.map(slide).join('')}
 </body></html>`);
@@ -1042,7 +1042,7 @@ const liveRisk = warns => new Promise(res => {
   const pn = p => p === 'whatnot' ? 'Whatnot' : 'TikTok';
   const m = modal(`<h2>Lower it on Whatnot first</h2><p>A live listings show listed these. Whatnot only tells the app what sold after the show,
     so lower the quantity on Whatnot <b>before</b> taking units off here, or the same unit could sell twice.</p>
-    <table><tr><th>SKU</th><th>Product</th><th>Listed</th><th>Change</th></tr>${warns.map(x => `<tr><td class="mono">${x.sku}</td><td>${esc(x.name || '')}</td><td>${x.listed}</td><td>${pn(x.platform)} ${x.from} → ${x.to}</td></tr>`).join('')}</table>
+    <table><tr><th>SKU</th><th>Product</th><th>Listed</th><th>Change</th></tr>${warns.map(x => `<tr><td class="mono">${x.sku}</td><td>${esc(x.name || '')}</td><td>${n0(x.listed)}</td><td>${pn(x.platform)} ${n0(x.from)} → ${n0(x.to)}</td></tr>`).join('')}</table>
     <div class="actions"><button class="btn primary" id="ry">I lowered it on Whatnot. Go ahead</button></div>`);
   const close = m.onclick; m.onclick = e => { close(e); if (!m.isConnected) res(false); };
   m.querySelector('#ry').onclick = () => { m.remove(); res(true); };
@@ -1065,12 +1065,12 @@ async function invPlatforms(el) {
       <div class="grid stats" style="margin-top:12px">
         <div class="panel"><div class="muted small">Whatnot${liveTag('whatnot')}</div><b class="big">${num(tot('whatnot'), 0)}</b></div>
         <div class="panel"><div class="muted small">TikTok${liveTag('tiktok')}</div><b class="big">${num(tot('tiktok'), 0)}</b></div>
-        <div class="panel"><div class="muted small">Unassigned</div><b class="big">${num(tot('unassigned'), 0)}</b><div class="muted small">${d.rows.filter(r => r.unassigned > 0).length} SKU(s)</div></div></div></div>
+        <div class="panel"><div class="muted small">Unassigned</div><b class="big">${num(tot('unassigned'), 0)}</b><div class="muted small">${n0(d.rows.filter(r => r.unassigned > 0).length)} SKU(s)</div></div></div></div>
     <div class="panel"><h2 style="margin-top:0">Brand rules</h2>
       <p class="muted small">A brand can have its own split, e.g. Ferragamo all TikTok. New lots and Update follow these instead of the %s above (a lot's own "Send this lot to" choice wins over both). Stock already placed doesn't move until you press Update or move it.</p>
       <table id="rtbl"><tr><th>Brand</th><th>Whatnot</th><th>TikTok</th><th>Unassigned</th><th>SKUs</th><th></th></tr>
         ${rules.map(r => `<tr data-b="${esc(r.brand)}"><td><b>${esc(r.brand)}</b></td><td><div class="affix"><input class="inp rw" type="number" min="0" max="100" style="width:60px" value="${r.whatnot_pct}"><span>%</span></div></td>
-          <td><div class="affix"><input class="inp rt" type="number" min="0" max="100" style="width:60px" value="${r.tiktok_pct}"><span>%</span></div></td><td class="ru">${100 - r.whatnot_pct - r.tiktok_pct}%</td><td>${r.skus}</td>
+          <td><div class="affix"><input class="inp rt" type="number" min="0" max="100" style="width:60px" value="${r.tiktok_pct}"><span>%</span></div></td><td class="ru">${100 - r.whatnot_pct - r.tiktok_pct}%</td><td>${n0(r.skus)}</td>
           <td><button class="btn sm primary rsv">Save</button> <button class="btn sm rdel">Remove</button></td></tr>`).join('')}
         <tr><td><input id="rnb" class="inp" list="rbl" placeholder="Brand" style="width:160px"><datalist id="rbl">${[...new Set(d.rows.map(r => r.brand).filter(Boolean))].sort().map(b => `<option value="${esc(b)}">`).join('')}</datalist></td>
           <td><div class="affix"><input id="rnw" class="inp" type="number" min="0" max="100" style="width:60px" value="0"><span>%</span></div></td>
@@ -1093,14 +1093,14 @@ async function invPlatforms(el) {
     $('#ptbl').innerHTML = `<tr><th><input type="checkbox" id="pall"></th><th>SKU</th><th>Product</th><th>On hand</th><th>Whatnot</th><th>TikTok</th><th>Unassigned</th><th></th></tr>
       ${rows.map(r => `<tr data-k="${r.sku}"><td><input type="checkbox" class="psel" value="${r.sku}"></td><td class="mono">${r.sku}</td>
         <td><b>${esc(r.name || [r.brand, r.model].filter(Boolean).join(' '))}</b><div class="muted small">${esc([r.brand, r.color_name].filter(Boolean).join(' · '))}</div></td>
-        <td>${r.on_hand}${PLAT.lot ? `<div class="muted small">${(r.lots || {})[PLAT.lot] || 0} left from this lot</div>` : ''}</td>
-        <td><input class="inp pw" type="number" min="0" style="width:70px" value="${r.whatnot}">${r.held_whatnot ? `<div class="muted small">holding ${r.held_whatnot}</div>` : ''}</td>
-        <td><input class="inp pt" type="number" min="0" style="width:70px" value="${r.tiktok}">${r.held_tiktok ? `<div class="muted small">holding ${r.held_tiktok}</div>` : ''}</td>
-        <td class="pun">${r.unassigned > 0 ? `<b style="color:var(--warn)">${r.unassigned}</b>` : r.unassigned}</td><td><button class="btn sm primary hidden psv">Save</button></td></tr>`).join('')
+        <td>${n0(r.on_hand)}${PLAT.lot ? `<div class="muted small">${n0((r.lots || {})[PLAT.lot] || 0)} left from this lot</div>` : ''}</td>
+        <td><input class="inp pw" type="number" min="0" style="width:70px" value="${r.whatnot}">${r.held_whatnot ? `<div class="muted small">holding ${n0(r.held_whatnot)}</div>` : ''}</td>
+        <td><input class="inp pt" type="number" min="0" style="width:70px" value="${r.tiktok}">${r.held_tiktok ? `<div class="muted small">holding ${n0(r.held_tiktok)}</div>` : ''}</td>
+        <td class="pun">${r.unassigned > 0 ? `<b style="color:var(--warn)">${n0(r.unassigned)}</b>` : r.unassigned}</td><td><button class="btn sm primary hidden psv">Save</button></td></tr>`).join('')
         || `<tr><td colspan="8" class="muted">${d.rows.length ? 'Nothing matches.' : 'No stock yet. Confirm a lot and it splits here automatically.'}</td></tr>`}`;
     $('#ptbl').querySelectorAll('tr[data-k]').forEach(tr => {
       const r = d.rows.find(x => x.sku === tr.dataset.k), w = tr.querySelector('.pw'), t = tr.querySelector('.pt'), b = tr.querySelector('.psv');
-      const ch = () => { const u = r.on_hand - (Number(w.value) || 0) - (Number(t.value) || 0); tr.querySelector('.pun').innerHTML = u < 0 ? `<b style="color:var(--bad)">${u}</b>` : u;
+      const ch = () => { const u = r.on_hand - (Number(w.value) || 0) - (Number(t.value) || 0); tr.querySelector('.pun').innerHTML = u < 0 ? `<b style="color:var(--bad)">${n0(u)}</b>` : n0(u);
         b.classList.toggle('hidden', Number(w.value) === r.whatnot && Number(t.value) === r.tiktok); };
       w.oninput = ch; t.oninput = ch;
       b.onclick = async () => { try {
@@ -1113,13 +1113,13 @@ async function invPlatforms(el) {
   };
   const sel = () => [...el.querySelectorAll('.psel:checked')].map(c => c.value);
   const bindSel = () => {
-    const upd = () => { const n = sel().length; $('#aw').disabled = !n; $('#at').disabled = !n; $('#pmv').disabled = !n; $('#pmv').textContent = `Move selected${n ? ` (${n})` : ''}…`;
-      $('#aw').textContent = `Unassigned → Whatnot${n ? ` (${n})` : ''}`; $('#at').textContent = `Unassigned → TikTok${n ? ` (${n})` : ''}`; };
+    const upd = () => { const n = sel().length; $('#aw').disabled = !n; $('#at').disabled = !n; $('#pmv').disabled = !n; $('#pmv').textContent = `Move selected${n ? ` (${n0(n)})` : ''}…`;
+      $('#aw').textContent = `Unassigned → Whatnot${n ? ` (${n0(n)})` : ''}`; $('#at').textContent = `Unassigned → TikTok${n ? ` (${n0(n)})` : ''}`; };
     el.querySelectorAll('.psel').forEach(c => c.onchange = upd);
     if ($('#pall')) $('#pall').onchange = () => { el.querySelectorAll('.psel').forEach(c => c.checked = $('#pall').checked); upd(); };
     upd();
   };
-  const assign = async p => { try { const x = await rpc('tfd_split_assign', { p_skus: sel(), p_platform: p }); toast(`${x.units} unit(s) of ${x.skus} SKU(s) → ${p === 'whatnot' ? 'Whatnot' : 'TikTok'}`); invPlatforms(el); } catch (e) { toast(e.message, true); } };
+  const assign = async p => { try { const x = await rpc('tfd_split_assign', { p_skus: sel(), p_platform: p }); toast(`${n0(x.units)} unit(s) of ${n0(x.skus)} SKU(s) → ${p === 'whatnot' ? 'Whatnot' : 'TikTok'}`); invPlatforms(el); } catch (e) { toast(e.message, true); } };
   $('#aw').onclick = () => assign('whatnot'); $('#at').onclick = () => assign('tiktok');
   $('#pq').oninput = () => { PLAT.q = $('#pq').value; draw(); };
   $('#ponly').onchange = () => { PLAT.only = $('#ponly').checked; draw(); };
@@ -1136,7 +1136,7 @@ async function invPlatforms(el) {
   $('#pbr').onchange = () => { PLAT.brand = $('#pbr').value; draw(); };
   $('#pmv').onclick = () => {
     const skus = sel(), lot = d.lots.find(l => String(l.id) === PLAT.lot);
-    const m = modal(`<h2>Move ${skus.length} SKU(s)</h2><p class="muted small">Units a show is holding never move. Each SKU moves what it has; anything short is listed after.</p>
+    const m = modal(`<h2>Move ${n0(skus.length)} SKU(s)</h2><p class="muted small">Units a show is holding never move. Each SKU moves what it has; anything short is listed after.</p>
       <div class="grid"><label class="f">To${extraSel('mto', 'whatnot')}</label>
         <label class="f">From<select id="mfr" class="inp"><option value="any">Anywhere else (Unassigned first)</option>${PLATS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
         <label class="f">How many<select id="mmd" class="inp"><option value="all">All of them</option><option value="n">A number per SKU</option><option value="pct">A % of each SKU's units</option>
@@ -1151,8 +1151,8 @@ async function invPlatforms(el) {
       try {
         let x = await rpc('tfd_split_move', args);
         if (x.needs_confirm) { m.remove(); if (!await liveRisk(x.warnings)) return; x = await rpc('tfd_split_move', { ...args, p_confirm: true }); } else m.remove();
-        toast(`Moved ${x.units} unit(s) of ${x.skus} SKU(s)${x.short.length ? ` · ${x.short.length} SKU(s) didn't have enough` : ''}`);
-        if (x.short.length) modal(`<h2>Some SKUs didn't have enough</h2><table><tr><th>SKU</th><th>Asked</th><th>Moved</th></tr>${x.short.map(z => `<tr><td class="mono">${z.sku}</td><td>${z.wanted}</td><td>${z.moved}</td></tr>`).join('')}</table>`);
+        toast(`Moved ${n0(x.units)} unit(s) of ${n0(x.skus)} SKU(s)${x.short.length ? ` · ${n0(x.short.length)} SKU(s) didn't have enough` : ''}`);
+        if (x.short.length) modal(`<h2>Some SKUs didn't have enough</h2><table><tr><th>SKU</th><th>Asked</th><th>Moved</th></tr>${x.short.map(z => `<tr><td class="mono">${z.sku}</td><td>${n0(z.wanted)}</td><td>${n0(z.moved)}</td></tr>`).join('')}</table>`);
         invPlatforms(el);
       } catch (e) { m.querySelector('#me').textContent = e.message; }
     };
@@ -1168,7 +1168,7 @@ async function invPlatforms(el) {
       const args = { p_whatnot_pct: w, p_tiktok_pct: t, p_reason: null, p_extra_to: m.querySelector('#uex').value, p_rules: m.querySelector('#urul') ? m.querySelector('#urul').checked : true };
       let x = await rpc('tfd_split_update', args);
       if (x.needs_confirm) { m.remove(); if (!await liveRisk(x.warnings)) return; x = await rpc('tfd_split_update', { ...args, p_confirm: true }); } else m.remove();
-      toast(`Updated: ${x.changed} SKU(s) changed, ${x.unassigned_skus} with units in Unassigned`); invPlatforms(el); } catch (e) { m.querySelector('#ue').textContent = e.message; } };
+      toast(`Updated: ${n0(x.changed)} SKU(s) changed, ${n0(x.unassigned_skus)} with units in Unassigned`); invPlatforms(el); } catch (e) { m.querySelector('#ue').textContent = e.message; } };
   };
   draw();
 }

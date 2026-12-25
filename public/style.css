@@ -292,3 +292,12 @@ table.kv td { padding: 6px 4px; }
 .opb.opcard > div { display: block; max-width: none; border: 2px solid var(--accent); background: #fff; }
 .optbl { border-collapse: collapse; margin: 4px 0; font-size: 0.85rem; } .optbl th, .optbl td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-transform: none; letter-spacing: 0; }
 @media (max-width: 900px) { .op { left: 0; right: 0; bottom: 0; top: 0; width: auto; height: auto; border-radius: 0; } .top .opbtn { display: none; } }
+
+/* ledger */
+.ledtop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ledtop .panel { margin: 0; }
+.ledtop .big { font-size: 1.7rem; }
+@media (max-width: 760px) { .ledtop { grid-template-columns: minmax(0, 1fr); } }
+details.ms .ledmenu { left: auto; right: 0; }
+.ledmenu .btn { border: 0; text-align: left; }
+#lmore > summary { cursor: pointer; font-weight: 600; }
