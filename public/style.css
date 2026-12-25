@@ -153,7 +153,6 @@ tr.sel td { background: var(--cyan-bg) !important; }
 .bincard:hover { border-color: var(--blue); }
 .bincard.warnc { border-color: var(--warn); background: var(--warn-bg); }
 .chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 8px; border-radius: 99px; background: #ffffff90; margin: 2px; }
-.dismiss { border: 0; background: none; cursor: pointer; color: inherit; font-weight: 700; font-size: 1rem; padding: 0 4px; }
 .filters { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-bottom: 12px; }
 label.btn input[type=file] { display: none; }
 @media (max-width: 760px) {
