@@ -68,7 +68,7 @@ that number only (never by time).
 - Product names are automatic: "Brand - Model (Color name, Size mm)" (0019).
 - Returns + Ledger (0021, 0032): `returns`, `ledger_entries` (in/out/track) per account with source tags; Cash = all accounts; Whatnot payouts are transfers.
 
-### Migrations (all live through 0035)
+### Migrations (all live through 0036)
 0001 phase1 · 0002 inventory · 0003 lots · 0004–0006 · 0007 shows · 0008 show flow · 0009 show import ·
 0010–0012 matching/dashboard · 0013–0014 fulfillment · 0015 payroll · 0016 pack bulk / inventory value ·
 0017 lot column edit · 0018 platform stock · 0019 product names · 0020 net revenue · 0021 returns + ledger ·
@@ -84,7 +84,7 @@ that number only (never by time).
 **0032 ledger accounts + tags** (`ledger_accounts` Bank / Whatnot balance / Business card; entries get `account_id`, `tag`, `transfer_id`, `import_key`; a payout = Transfer pair, never income; `ledger_rules` tag rules, unknown lines = "Needs review"; `tfd_ledger_view`, `tfd_ledger_entry_save`, `tfd_ledger_import`, `tfd_ledger_rule_*`, `tfd_ledger_check`; old `tfd_ledger_save` → Bank) ·
 0033 small fixes (unconfirm keeps SKU matches so reconfirm needs no Match; **Change cost** on a not-on-invoice row via `tfd_lot_cost_set` with a reason, only while no unit has left; Undo last skips closed-bundle frames).
 **0034 AI receiving rules** (setting `ai_receiving` {rules:[]}; Settings → Inventory; the chat sends them with its first message) ·
-**0035 lot defaults** (setting `lot_defaults`; `tfd_lot_fill` fills blank cells on NEW draft rows in `tfd_receipt_create` / `tfd_receipt_line_save`; every field except UPC, received qty, unit cost — Kenny's choice; blank supplier = default supplier). Front end: `rpc()` disables the clicked button until the answer, and a repeat click on a button that just started a save is ignored for 0.8 s (`e2e_dbl` tests it).
+**0035 lot defaults** (setting `lot_defaults`; `tfd_lot_fill` fills blank cells on NEW draft rows in `tfd_receipt_create` / `tfd_receipt_line_save`; every field except UPC, received qty, unit cost — Kenny's choice; blank supplier = default supplier). **0036 big lots** (indexes on `receipt_lines` by receipt + products; `authenticated` statement_timeout 30s; tfd_ident/tfd_full_ident call `public.` functions because **live is Postgres 17**, which builds indexes with a locked search_path — local tests are PG16, test_0036 simulates it). Big-lot receiving chat: the page loads spreadsheets itself (any size), the AI only sends changes (set/add/remove by row #, `more` → auto-continue), row/unit check sheet → chat → draft; `e2e_big` (1,500 rows). Front end: `rpc()` disables the clicked button until the answer, and a repeat click on a button that just started a save is ignored for 0.8 s (`e2e_dbl` tests it).
 
 ## 4. How changes ship (follow exactly)
 
@@ -118,7 +118,7 @@ Afterward reset sequences to `max(id)` (or 1 if empty) — Kenny wants clean ids
 - `bash supabase/test/run_db.sh` → fresh DB, every migration in order with its phase test, then a
   safe-update lint. Must print **ALL DATABASE TESTS PASSED**.
 - `bash supabase/test/run_e2e.sh` → Playwright browser tests against `test/fake_supabase.js` on :8899:
-  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot e2e_weight e2e_subst e2e_extra e2e_dbl e2e_ai`. Must print **ALL BROWSER TESTS PASSED**.
+  `e2e_lots e2e e2e_import e2e_pack e2e_pay e2e_plat e2e_ledger e2e_whatnot e2e_weight e2e_subst e2e_extra e2e_dbl e2e_ai e2e_big`. Must print **ALL BROWSER TESTS PASSED**.
 - `headers.json` holds the real TikTok (63) and Whatnot (22) CSV header rows (headers only, no data).
 - Tests use synthetic data only. Beauty Benders sample files were format reference only — never use BB data.
 
