@@ -116,10 +116,17 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   // Stock: dismiss alert, edit every field
   await page.goto(BASE + '/#inventory/stock'); await page.waitForSelector('#stbl');
   ok((await page.textContent('#sshow')).includes('In stock'), 'stock in/out toggle');
-  const before = await page.locator('[data-dis]').count();
-  ok(before >= 1, 'alerts present: ' + before);
+  ok((await page.textContent('tr[data-sku="100003"]')).includes('Low') && await page.locator('[data-dis]').count() === 0, 'low stock: tag in the table, no alert box');
+  const adjust = async dir => {
+    await page.goto(BASE + '/#inventory/adjustments'); await page.waitForSelector('#as'); await page.fill('#as', '100003'); await page.waitForSelector('#ago');
+    await page.selectOption('#ad', dir); await page.fill('#aqty', '1'); await page.click('#ago'); await page.waitForSelector(`.banner:has-text("now ${dir === 'out' ? 0 : 1} on hand")`);
+    await page.goto(BASE + '/#inventory/stock'); await page.waitForSelector('#stbl');
+  };
+  await adjust('out');
+  ok(await page.locator('[data-dis]').count() === 1, 'out of stock alert still shows');
   await page.locator('[data-dis]').first().click(); await page.waitForTimeout(600);
-  ok((await page.locator('[data-dis]').count()) === before - 1, 'alert dismissed');
+  ok(await page.locator('[data-dis]').count() === 0, 'alert dismissed');
+  await adjust('in');
   await page.click('tr[data-sku="100003"]'); await page.waitForSelector('#psave');
   await page.fill('#pls', '62'); await page.fill('#pb', 'Oakley'); await page.click('#psave'); await page.waitForTimeout(600);
   ok((await page.textContent('#stbl')).includes('920801 · 62'), 'identity edited from Stock');

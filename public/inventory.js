@@ -872,7 +872,7 @@ async function invStock(el) {
   INV.stockQ = INV.stockQ || { q: '', brand: '', bin: '', sort: 'sku', dir: 1, show: 'in' };
   const q = INV.stockQ;
   const brands = [...new Set(stock.map(s => s.brand).filter(Boolean))].sort(), bins = [...new Set(stock.map(s => s.bin).filter(Boolean))].sort();
-  const low = stock.filter(s => s.on_hand > 0 && s.on_hand <= s.low_stock_effective && !s.low_dismissed), out = stock.filter(s => s.on_hand === 0 && !s.out_dismissed);
+  const out = stock.filter(s => s.on_hand === 0 && !s.out_dismissed);
   const totals = stock.reduce((a, s) => ({ units: a.units + s.on_hand, value: a.value + s.value_cents }), { units: 0, value: 0 });
   const cols = [['sku', 'SKU'], ['name', 'Product'], ['upc', 'UPC'], ['bin', 'Bin'], ['on_hand', 'On hand'], ['held', 'Held'], ['sold_not_packed', 'Sold, not packed'], ['available', 'Available'],
     ['floor_tiktok', 'Floor (TikTok)'], ['floor_whatnot', 'Floor (Whatnot)'], ['value_cents', 'Value at cost'], ['last_received', 'Last received'], ['sold_30', 'Sold 30d']];
@@ -891,10 +891,9 @@ async function invStock(el) {
     el.querySelectorAll('[data-sort]').forEach(th => th.onclick = () => { if (q.sort === th.dataset.sort) q.dir *= -1; else { q.sort = th.dataset.sort; q.dir = 1; } draw(); });
     el.querySelectorAll('[data-sku]').forEach(tr => tr.onclick = () => skuDrawer(tr.dataset.sku, () => invStock(el)));
   };
-  const chip = (s, kind) => `<span class="chip">${s.sku} ${esc(prodLabel(s))}${kind === 'low' ? ` (${s.on_hand} left)` : ''}<button class="dismiss" data-dis="${s.sku}" data-kind="${kind}" title="Dismiss until stock changes">×</button></span>`;
-  el.innerHTML = `${low.length || out.length ? `<div class="panel"><h2>Alerts</h2>
-      ${low.length ? `<div class="note warn"><b>Low stock:</b> ${low.map(s => chip(s, 'low')).join(' ')}</div>` : ''}
-      ${out.length ? `<div class="note bad"><b>Out of stock:</b> ${out.map(s => chip(s, 'out')).join(' ')}</div>` : ''}
+  const chip = s => `<span class="chip">${s.sku} ${esc(prodLabel(s))}<button class="dismiss" data-dis="${s.sku}" title="Dismiss until stock changes">×</button></span>`;
+  el.innerHTML = `${out.length ? `<div class="panel"><h2>Alerts</h2>
+      <div class="note bad"><b>Out of stock:</b> ${out.map(chip).join(' ')}</div>
       <p class="muted small">× dismisses an alert until that SKU's stock changes again.</p></div>` : ''}
     <div class="panel"><div class="head"><div><h2>Stock</h2><div class="muted small">${stock.length} SKUs · ${totals.units} units · ${money(totals.value)} at cost · click a row to see or edit everything</div></div>
       <div class="row"><select id="exl" class="inp"><option value="">Full inventory</option>${lists.map(l => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select>
@@ -910,7 +909,7 @@ async function invStock(el) {
   $('#sb').onchange = () => { q.brand = $('#sb').value; draw(); };
   $('#sbin').onchange = () => { q.bin = $('#sbin').value; draw(); };
   $('#exw').onclick = () => whatnotExport($('#exl').value ? Number($('#exl').value) : null);
-  el.querySelectorAll('[data-dis]').forEach(b => b.onclick = async () => { try { await rpc('tfd_alert_dismiss', { p_sku: b.dataset.dis, p_kind: b.dataset.kind }); invStock(el); } catch (e) { toast(e.message, true); } });
+  el.querySelectorAll('[data-dis]').forEach(b => b.onclick = async () => { try { await rpc('tfd_alert_dismiss', { p_sku: b.dataset.dis, p_kind: 'out' }); invStock(el); } catch (e) { toast(e.message, true); } });
   draw();
 }
 
@@ -925,7 +924,7 @@ async function skuDrawer(sku, done) {
     <h3>Product</h3><div class="grid">${cmb('pb', 'Brand', 'brand', p.brand)}${cmb('pm', 'Model #', 'model', p.model)}${cmb('pcc', 'Color code', 'color_code', p.color_code)}${cmb('pls', 'Lens size', 'lens_size', p.lens_size)}
       ${txt('pu', 'UPC', p.upc)}<label class="f">Product name <span class="muted small">(made from brand, model, color name, size)</span><input id="pn" class="inp" value="${esc(p.name || '')}" readonly></label>${cmb('pcn', 'Color name', 'color_name', p.color_name)}${txt('pr', 'Retail price ($)', dl(p.retail_cents), 'inputmode="decimal"')}
       ${txt('pw', 'Weight (oz)', p.weight_oz, 'inputmode="decimal"')}${cmb('pc', 'Category', 'category', p.category)}${cmb('ps', 'Subcategory', 'subcategory', p.subcategory)}${cmb('psp', 'Specs', 'specs', p.specs)}
-      ${txt('pi', 'Listing image URL', p.image_url)}${txt('pl', 'Low-stock alert at (blank = default)', p.low_stock, 'type="number" min="0"')}</div>
+      ${txt('pi', 'Listing image URL', p.image_url)}${txt('pl', 'Low-stock mark at (blank = default)', p.low_stock, 'type="number" min="0"')}</div>
     <p class="muted small">Brand + model + color + size can't match another SKU, and a UPC can only be on one SKU.</p>
     <div class="err" id="pe"></div><div class="actions"><button class="btn" id="plab">Print label</button><button class="btn primary" id="psave">Save changes</button></div>
     <h3>Bin</h3><div class="row">${comboInput('pbin', 'bin', p.bin)}<button class="btn" id="pmove">Move all ${p.on_hand} units here</button></div>
@@ -942,7 +941,7 @@ async function skuDrawer(sku, done) {
     try {
       const r = await rpc('tfd_product_update', { p_sku: sku, p_fields: { brand: $('#pb').value, model: $('#pm').value, color_code: $('#pcc').value, lens_size: $('#pls').value, upc: $('#pu').value,
         name: $('#pn').value, color_name: $('#pcn').value, retail_cents: dollarsIn($('#pr').value), weight_oz: numIn($('#pw').value, 'Weight'), category: $('#pc').value,
-        subcategory: $('#ps').value, specs: $('#psp').value, image_url: $('#pi').value, low_stock: intIn($('#pl').value, 'Low-stock alert') } });
+        subcategory: $('#ps').value, specs: $('#psp').value, image_url: $('#pi').value, low_stock: intIn($('#pl').value, 'Low-stock mark') } });
       toast(r.unchanged ? 'No changes' : 'Saved'); close();
     } catch (e) { m.querySelector('#pe').textContent = e.message; }
   };

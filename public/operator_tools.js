@@ -37,7 +37,7 @@ const OP_TOOLS = {
   tfd_bin_detail: ['look', 'What is in one bin.'],
   tfd_bin_create: ['draft', 'Create a new empty bin.'],
   tfd_bin_verify: ['change', 'Record a bin count (counted units per SKU) and fix differences. Run with p_confirm false first to see the differences, tell the admin, then true.', { p_counts: '{sku: counted units}' }],
-  tfd_alert_dismiss: ['draft', 'Dismiss a low/out of stock alert for a SKU.', { p_kind: 'low or out' }],
+  tfd_alert_dismiss: ['draft', 'Dismiss an out of stock alert for a SKU.', { p_kind: 'out' }],
   tfd_inventory_value: ['look', 'Inventory value at cost (FIFO), units, by brand.'],
   tfd_lists: ['look', 'Saved inventory lists (used to pick what a show sells).'],
   tfd_list_save: ['change', 'Create or edit an inventory list (p_id null = new).', { p_kind: 'manual or rule', p_rule: 'rule filter object (same shape as existing rule lists)', p_pct: 'percent of each SKU, or null', p_skus: 'SKUs for a manual list' }],
